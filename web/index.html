@@ -969,7 +969,7 @@
           <div class="status-dot"></div>
           <span id="sync-status-text">校准中...</span>
         </div>
-        <button class="status-pill" id="btn-update" onclick="openUpdateModal()" style="cursor:pointer; border:1px solid #cbd5e1; background:#fff; color:#334155; position:relative;" title="检查是否有新版本">
+        <button class="status-pill" id="btn-update" onclick="openUpdateModal()" style="display:none; cursor:pointer; border:1px solid #cbd5e1; background:#fff; color:#334155; position:relative;" title="检查是否有新版本">
            检查更新<span id="update-dot" style="display:none; position:absolute; top:-3px; right:-3px; width:9px; height:9px; border-radius:50%; background:#ef4444; box-shadow:0 0 0 2px #fff;"></span>
         </button>
         <button class="status-pill" id="btn-conn-test" onclick="testConnection()" style="cursor:pointer; border:1px solid #cbd5e1; background:#fff; color:#334155;" title="测试与活动系统的连通性，同时刷新网络延迟与时钟偏移（不拉取活动数据）">
@@ -1242,8 +1242,9 @@
         <div class="form-group">
           <label class="form-label">软件更新源 (updateBaseUrl)</label>
           <div class="form-desc">
-            指向存放 <code>version.json</code> 与增量更新包的静态目录。默认走 jsDelivr 加速（大陆校园网通常比 GitHub 直连更稳）；
-            若网络环境不同，可换成 raw.githubusercontent.com 或你自建的镜像地址。修改后点上方按钮保存，「检查更新」立即生效。
+            指向存放 <code>version.json</code> 与增量更新包的静态目录。<b>填写真实地址并保存后，顶栏才会出现「检查更新」按钮</b>；
+            保持默认占位符时该按钮整体隐藏，系统不会做任何更新源探测。默认走 jsDelivr 加速（大陆校园网通常比 GitHub 直连更稳），
+            也可换成 <code>raw.githubusercontent.com</code> 或你自建的镜像地址。
           </div>
           <input type="text" id="cfg-updateBaseUrl" class="form-control" placeholder="https://cdn.jsdelivr.net/gh/OWNER/REPO@main/dist" style="font-family:monospace; font-size:0.82rem;">
           <div id="cfg-updateBaseUrl-warn" style="display:none; margin-top:0.45rem; font-size:0.78rem; color:#b45309; background:#fffbeb; border:1px solid #fde68a; border-radius:6px; padding:0.5rem 0.7rem;">
@@ -1478,6 +1479,8 @@
           updateUrlEl.value = globalConfig.updateBaseUrl || '';
           document.getElementById('cfg-updateBaseUrl-warn').style.display =
             /OWNER\/REPO/.test(updateUrlEl.value) ? 'block' : 'none';
+          // 顶栏「检查更新」按钮只在更新源配置好之后才出现
+          applyUpdateButtonVisibility();
 
           document.getElementById('sniper-advance-val').innerText = `${globalConfig.advanceMs || 120} ms`;
           document.getElementById('sniper-concurrency-val').innerText = `${globalConfig.concurrency || 2} 并发`;
@@ -2533,6 +2536,22 @@
 
     const updateState = { current: '', latest: '', hasUpdate: false, asset: null, applying: false };
 
+    // 更新源是否已真正配置好。
+    // 默认配置里是 `.../gh/OWNER/REPO@main/dist` 占位符, 此时更新功能整体隐藏:
+    // 既不在顶栏露出一个点了只会提示"尚未配置"的按钮, 也不做无意义的后台探测。
+    // 只要在【参数设置】里把地址换成真实仓库, 按钮就会自动出现 —— 不需要改代码。
+    function isUpdateSourceConfigured() {
+      const url = String((globalConfig && globalConfig.updateBaseUrl) || '').trim();
+      if (!url) return false;
+      return !/OWNER\/REPO/.test(url);
+    }
+
+    function applyUpdateButtonVisibility() {
+      const btn = document.getElementById('btn-update');
+      if (!btn) return;
+      btn.style.display = isUpdateSourceConfigured() ? '' : 'none';
+    }
+
     function setUpdateDot(show) {
       const dot = document.getElementById('update-dot');
       const btn = document.getElementById('btn-update');
@@ -2575,6 +2594,8 @@
 
     // 静默自检: 只比版本, 有新版就亮红点, 任何失败都安静吞掉(不打扰正在抢票的同学)
     async function autoCheckUpdate() {
+      // 按钮都隐藏着就没必要探测更新源, 省一次网络请求也少一个失败面
+      if (!isUpdateSourceConfigured()) return;
       try {
         const res = await fetch('/api/update/check', { cache: 'no-store' });
         const d = await res.json();
