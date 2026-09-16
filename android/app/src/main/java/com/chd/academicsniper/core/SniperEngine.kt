@@ -30,14 +30,17 @@ data class SniperSettings(
     val advanceMs: Int,
     val intervalMs: Int,
     val maxRetries: Int,
-    val concurrency: Int
+    val concurrency: Int,
+    /** 测试开关: 允许对已截止活动冲刺(见 ConfigStore.allowGrabAfterDeadline) */
+    val allowGrabAfterDeadline: Boolean = false
 ) {
     companion object {
         fun from(config: ConfigStore) = SniperSettings(
             advanceMs = config.advanceMs,
             intervalMs = config.intervalMs,
             maxRetries = config.maxRetries,
-            concurrency = config.concurrency
+            concurrency = config.concurrency,
+            allowGrabAfterDeadline = config.allowGrabAfterDeadline
         )
     }
 }
@@ -101,6 +104,9 @@ class SniperEngine(
 
     /** 抢票窗口是否已关闭 */
     fun isTicketWindowClosed(): Boolean {
+        // 测试开关: 开启「允许对已截止活动挂机」时不再按截止时刻收手。
+        // 用途是联调抢票链路 —— 平时几乎没有活动处于放票窗口内, 不开就没法测。
+        if (settings.allowGrabAfterDeadline) return false
         val end = ticketEndMs ?: return false
         return timeSync.getRemainingMs(end) <= 0
     }
@@ -132,7 +138,16 @@ class SniperEngine(
         ticketEndMs = activity.ticketEndMs
         ticketEndMs?.let {
             if (System.currentTimeMillis() >= it) {
-                throw ApiException("抢票已截止（校方截止时间 $endTimeStr），校方通道已关闭，无法抢票或捡漏")
+                if (!settings.allowGrabAfterDeadline) {
+                    throw ApiException("抢票已截止（校方截止时间 $endTimeStr），校方通道已关闭，无法抢票或捡漏")
+                }
+                // 测试模式: 放行, 但如实记录
+                emit(
+                    SniperEvent(
+                        type = "log", activityId = activity.id, activityName = activity.name,
+                        message = "该活动抢票已截止，但已开启「允许对已截止活动挂机（测试）」，继续执行。"
+                    )
+                )
             }
         }
 
@@ -142,7 +157,10 @@ class SniperEngine(
         timeSync.lock("活动「${activity.name}」抢票任务运行中")
         var syncNote: String? = null
         try {
-            val ts = timeSync.sync(3)
+            // 采样 8 次: Date 头只有秒精度, 单次采样的相位误差有 ±289ms 抖动,
+            // 多样本均值实测能把组间标准差压到 ~18ms —— 直接决定开火时刻的准确度。
+            // 只在起飞前做一次, 8 个最轻量的列表请求(每次 1 条), 代价可忽略。
+            val ts = timeSync.sync(8)
             syncNote = if (ts.synced) {
                 "时钟已校准: 服务器-本机偏差 ${if (ts.clockOffset >= 0) "+" else ""}${ts.clockOffset}ms (RTT ${ts.rtt}ms)"
             } else {

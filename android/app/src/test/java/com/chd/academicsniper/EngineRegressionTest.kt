@@ -3,6 +3,7 @@ package com.chd.academicsniper
 import com.chd.academicsniper.core.Activity
 import com.chd.academicsniper.core.ActivityApi
 import com.chd.academicsniper.core.ApiResponse
+import com.chd.academicsniper.core.ChdApi
 import com.chd.academicsniper.core.Classification
 import com.chd.academicsniper.core.CreditKey
 import com.chd.academicsniper.core.SniperEngine
@@ -275,7 +276,72 @@ class EngineRegressionTest {
         assertEquals("★回归: 冻结期间探测失败不归零", keep, ts3.clockOffset)
     }
 
-    // ---------------- 5. 业务分类 ----------------
+    // ---------------- 6. 时钟偏移估计量 ----------------
+
+    @Test
+    fun offsetEstimatorUsesMeanNotMinRtt() = runBlocking {
+        // 构造: 4 次采样里 RTT 最小的那次 offset 明显偏离(模拟 Date 头秒截断的相位误差),
+        // 其余三次一致。若仍按"取最小 RTT 的单样本", 结果会等于那个偏离值 0;
+        // 正确实现应返回四者均值 (-1000*3 + 0)/4 = -750。
+        val desired = longArrayOf(-1000, -1000, -1000, 0)
+        val rtts = longArrayOf(50, 60, 70, 10)
+        var idx = 0
+        val api = object : ActivityApi by FakeApi() {
+            override suspend fun getServerDate(): Pair<Long?, Long> {
+                val d = desired[idx]; val r = rtts[idx]; idx++
+                return (System.currentTimeMillis() + d) to r
+            }
+        }
+        val res = TimeSynchronizer(api).sync(4)
+
+        assertTrue("★新增: 偏移取多样本均值(≈ -750)", Math.abs(res.clockOffset - (-750)) < 60)
+        assertTrue("★新增: 不再等于最小RTT单样本(0)", Math.abs(res.clockOffset - 0) > 300)
+        assertEquals("rtt 仍报告最小值(网络质量指标)", 10L, res.rtt)
+    }
+
+    @Test
+    fun dateTruncationCompensationIsDefined() {
+        // Date 头按 RFC 7231 只有秒精度 → 反推服务器时间会系统性偏小半个刻度。
+        // 该补偿量是毫秒级抢票的关键, 明确钉住它, 避免被无意改掉。
+        assertEquals("★新增: Date 头秒截断补偿为 500ms", 500L, ChdApi.DATE_TRUNCATION_COMPENSATION_MS)
+    }
+
+    // ---------------- 7. 测试开关: 允许对已截止活动挂机 ----------------
+
+    @Test
+    fun allowGrabAfterDeadlineBypassesGate() = runBlocking {
+        val now = System.currentTimeMillis()
+        val ended = act(ticketStartMs = now - 7200_000, ticketEndMs = now - 3600_000)
+
+        // 默认关闭: 合规闸门必须仍然生效(加了测试开关不等于把闸门拆了)
+        run {
+            val api = FakeApi()
+            var thrown: Exception? = null
+            try {
+                engine(api, fast).start(ended, profile)
+            } catch (e: Exception) {
+                thrown = e
+            }
+            assertNotNull("★回归: 默认关闭时已截止活动仍被拒绝启动", thrown)
+            assertTrue("拒绝原因说明抢票已截止", thrown!!.message!!.contains("抢票已截止"))
+            assertEquals("★回归: 默认关闭时零请求发出", 0, api.calls.get())
+        }
+
+        // 开启开关: 放行, 且真的发出冲刺请求
+        run {
+            val api = FakeApi { ApiResponse(200, null, body(200, "报名成功")) }
+            val settings = SniperSettings(
+                advanceMs = 100, intervalMs = 50, maxRetries = 8, concurrency = 2,
+                allowGrabAfterDeadline = true
+            )
+            val r = engine(api, settings).start(ended, profile)
+            assertTrue("★新增: 开启测试开关后不再拒绝启动, 且能判定成功", r.success)
+            assertTrue("★新增: 测试模式下确实发出了冲刺请求", api.calls.get() > 0)
+            assertFalse("★新增: 测试模式下不误报窗口关闭", r.windowClosed)
+        }
+    }
+
+    // ---------------- 8. 业务分类 ----------------
 
     @Test
     fun creditClassification() {

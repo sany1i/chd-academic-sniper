@@ -29,7 +29,8 @@ import com.chd.academicsniper.core.Activity
 import com.chd.academicsniper.core.Classification
 import com.chd.academicsniper.core.CreditKey
 import com.chd.academicsniper.core.CreditType
-import com.chd.academicsniper.core.displayVotes
+import com.chd.academicsniper.core.isGrabEnded
+import com.chd.academicsniper.core.probedVotes
 import com.chd.academicsniper.core.votesCapacity
 
 /**
@@ -91,20 +92,57 @@ fun InspectBadge(needInspect: Boolean?, modifier: Modifier = Modifier) {
 }
 
 /**
- * 余票徽章。
- * 通过 / 紧张 / 售罄 三档配色, 让人一眼看出该不该动手。
+ * 余票徽章 —— 按活动状态分支显示, 与桌面版 web/index.html 的徽章逻辑保持一致。
+ *
+ * 修正的问题: 之前这里只有一条"数值 <= 0 → 已抢光"的判断, 而历史活动的余票从未探测
+ * (被当成 0), 于是**每一场已结束的活动都被显示成"已抢光"** —— 既误导又刺眼。
+ * 现在:
+ *   · 活动已结束 → "活动已结束"(灰), 不再谎报抢光
+ *   · 抢票截止   → "抢票截止"(琥珀), 与"已结束"区分开
+ *   · 确实探测到 0 → 才显示"已抢光"
+ *   · 未探测      → 显示"配额 N", 明示这只是配额而不是实时余票
  */
 @Composable
 fun VotesBadge(activity: Activity, modifier: Modifier = Modifier) {
-    val v = activity.displayVotes
+    val probed = activity.probedVotes
     val cap = activity.votesCapacity
-    val (fg, bg) = when {
-        v <= 0 -> Color(0xFF94A3B8) to Color(0xFFF1F5F9)
-        v <= 5 -> Color(0xFFB45309) to Color(0x1FF59E0B)
-        else -> Color(0xFF047857) to Color(0x1F10B981)
+    val quota = cap.takeIf { it > 0 }
+
+    val finished = activity.isFinished()
+    val grabEnded = activity.isGrabEnded()
+
+    val label: String
+    val fg: Color
+    val bg: Color
+
+    when {
+        finished -> {
+            label = "活动已结束"
+            fg = Color(0xFF94A3B8); bg = Color(0xFFF1F5F9)
+        }
+        grabEnded -> {
+            label = "抢票截止"
+            fg = Color(0xFFB45309); bg = Color(0x1FF59E0B)
+        }
+        probed != null && probed <= 0 -> {
+            label = "已抢光"
+            fg = Color(0xFF94A3B8); bg = Color(0xFFF1F5F9)
+        }
+        probed == null -> {
+            // 未探测: 只说配额, 不说余票
+            label = quota?.let { "配额 $it 张" } ?: "余票未探测"
+            fg = Color(0xFF64748B); bg = Color(0xFFF1F5F9)
+        }
+        probed <= 5 -> {
+            label = "紧张 · 余票 $probed" + (quota?.let { " / $it" } ?: "")
+            fg = Color(0xFFB45309); bg = Color(0x1FF59E0B)
+        }
+        else -> {
+            label = "余票 $probed" + (quota?.let { " / $it" } ?: "")
+            fg = Color(0xFF047857); bg = Color(0x1F10B981)
+        }
     }
-    val text = if (v <= 0) "已抢光" else "余票 $v" + if (cap > 0) " / $cap" else ""
-    Badge(text = text, fg = fg, bg = bg, modifier = modifier)
+    Badge(text = label, fg = fg, bg = bg, modifier = modifier)
 }
 
 @Composable

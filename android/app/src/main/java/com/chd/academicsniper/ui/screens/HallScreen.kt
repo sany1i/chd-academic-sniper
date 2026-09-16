@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
@@ -56,6 +57,7 @@ import com.chd.academicsniper.core.campusGroup
 import com.chd.academicsniper.core.credit
 import com.chd.academicsniper.core.displayVotes
 import com.chd.academicsniper.core.isGrabEnded
+import com.chd.academicsniper.core.isSoldOut
 import com.chd.academicsniper.core.isGrabNotStarted
 import com.chd.academicsniper.core.status
 import com.chd.academicsniper.ui.AppViewModel
@@ -107,8 +109,35 @@ fun HallScreen(vm: AppViewModel) {
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 modifier = Modifier.weight(1f)
             )
-            IconButton(onClick = { vm.requestFullSync() }) {
-                Icon(Icons.Filled.Refresh, contentDescription = "重新同步全校活动")
+        }
+
+        // 两个刷新动作的代价完全不同, 因此分开成两个按钮由用户自己选:
+        //   【更新】       只拉第一页 —— 与校方活动界面一致, 轻量快速
+        //   【获取所有活动】全量逐页拉取 —— 较慢, 但本地分页/搜索才能覆盖全校
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedButton(
+                onClick = { vm.refreshFirstPage() },
+                enabled = !vm.syncing,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("更新", fontSize = 13.sp)
+            }
+            OutlinedButton(
+                onClick = { vm.fetchAllActivities() },
+                enabled = !vm.syncing,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("获取所有活动", fontSize = 13.sp)
             }
         }
 
@@ -226,6 +255,7 @@ fun HallScreen(vm: AppViewModel) {
                         ActivityCard(
                             activity = act,
                             queued = vm.coordinator.isRunning(act.id),
+                            allowTestQueue = vm.config.allowGrabAfterDeadline,
                             onDetail = { detailOf = act },
                             onQueue = { vm.startTasks(listOf(act.id)) },
                             onUnqueue = { vm.stopTask(act.id) },
@@ -284,18 +314,26 @@ private fun LoginBanner(onLogin: () -> Unit, onPaste: () -> Unit) {
 private fun CacheStatusBar(vm: AppViewModel) {
     val savedAt = vm.cacheSavedAt
     val text = when {
-        vm.syncing -> "正在后台同步全校活动…"
-        savedAt != null -> "缓存于 ${relativeTime(savedAt)} 更新（有效期内本地秒开，零校园请求）"
+        vm.syncing -> {
+            val pg = vm.syncProgress
+            val detail = if (pg != null && pg.page > 0) {
+                "（第 ${pg.page}${pg.pages?.let { "/$it" } ?: ""} 页，已获取 ${pg.rows} 场）"
+            } else ""
+            "正在获取全校活动$detail…"
+        }
+        vm.cachePartial -> "⚠️ 仅同步了最新一页，点【获取所有活动】可拉取全校活动用于分页与搜索"
+        savedAt != null -> "全校活动已完整缓存（${relativeTime(savedAt)}更新，本地秒开，零校园请求）"
         else -> "尚无本地缓存"
     }
     Text(
         text = text,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = if (vm.cachePartial && !vm.syncing) MaterialTheme.colorScheme.tertiary
+        else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 2.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
     )
 }
 
@@ -347,6 +385,7 @@ private fun PaginationBar(vm: AppViewModel) {
 private fun ActivityCard(
     activity: Activity,
     queued: Boolean,
+    allowTestQueue: Boolean,
     onDetail: () -> Unit,
     onQueue: () -> Unit,
     onUnqueue: () -> Unit,
@@ -442,7 +481,8 @@ private fun ActivityCard(
                         grabEnded = grabEnded,
                         grabNotStarted = grabNotStarted,
                         queued = queued,
-                        soldOut = activity.displayVotes <= 0,
+                        soldOut = activity.isSoldOut,
+                        allowTestQueue = allowTestQueue,
                         onQueue = onQueue,
                         onUnqueue = onUnqueue,
                         onInstant = onInstant
@@ -460,6 +500,7 @@ private fun ActivityCard(
 /**
  * 操作按钮按活动的时间生命周期自适应 —— 与桌面版 v1.2.3 的六态逻辑逐条对齐。
  * 关键点: 抢票截止后无论是否还有退票回流余票, 一律禁用 —— 校方通道已关闭。
+ * 例外: 开启「允许对已截止活动挂机（测试）」后, 已截止的活动变为可点击的「加入测试队列」。
  */
 @Composable
 private fun ActionButton(
@@ -468,6 +509,7 @@ private fun ActionButton(
     grabNotStarted: Boolean,
     queued: Boolean,
     soldOut: Boolean,
+    allowTestQueue: Boolean,
     onQueue: () -> Unit,
     onUnqueue: () -> Unit,
     onInstant: () -> Unit
@@ -477,7 +519,11 @@ private fun ActionButton(
 
         finished -> OutlinedButton(onClick = {}, enabled = false) { Text("活动已结束", fontSize = 12.sp) }
 
-        grabEnded -> OutlinedButton(onClick = {}, enabled = false) { Text("抢票已截止", fontSize = 12.sp) }
+        grabEnded -> if (allowTestQueue) {
+            OutlinedButton(onClick = onQueue) { Text(" 加入测试队列", fontSize = 12.sp) }
+        } else {
+            OutlinedButton(onClick = {}, enabled = false) { Text("抢票已截止", fontSize = 12.sp) }
+        }
 
         grabNotStarted -> Button(onClick = onQueue) { Text("预约抢票", fontSize = 12.sp) }
 

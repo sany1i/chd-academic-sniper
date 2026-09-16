@@ -1026,7 +1026,8 @@
         </div>
         <div style="display:flex; gap:0.5rem; flex:1; max-width:420px;">
           <input type="text" id="search-box" class="search-input" placeholder="🔍 搜索活动/主讲人/主题/编号/地点..." oninput="filterActivities()" style="flex:1;">
-          <button class="btn btn-outline" onclick="refreshActivities()" title="强制从校方重新同步活动列表与实时余票">🔄 刷新</button>
+          <button class="btn btn-outline" onclick="refreshActivities()" title="只同步最新一页（与校方活动界面一致，轻量快速），用于确认有没有新活动放出来">🔄 更新</button>
+          <button class="btn btn-outline" onclick="fetchAllActivities()" title="逐页拉取全校全部活动（约 20+ 次请求），用于本地分页与全校搜索">📥 获取所有活动</button>
         </div>
       </div>
 
@@ -1236,6 +1237,19 @@
           <div style="flex:1;">
             <label class="form-label" style="margin-bottom:0;">自动加载实时余票 (liveVotes)</label>
             <div class="form-desc">开启 = 同步时只为未过抢票时间的活跃活动抓取实时余票（每个活跃活动 1 个详情小请求，带 45 秒短缓存与并发限流）；关闭 = 只显示初始配额，同步仅发列表请求，流量最小。</div>
+          </div>
+        </div>
+
+        <div class="form-group" style="display:flex; align-items:center; gap:0.75rem;">
+          <input type="checkbox" id="cfg-allowGrabAfterDeadline" style="width:18px; height:18px; accent-color:var(--primary);">
+          <div style="flex:1;">
+            <label class="form-label" style="margin-bottom:0;"> 允许对已截止活动挂机（仅供测试）</label>
+            <div class="form-desc">
+              默认关闭。抢票仅允许在合法放票窗口期内进行；截止后校方通道已关闭，无论是否有退票回流余票都无法提交，
+              继续冲刺只会产生无效请求。开启后，活动大厅里「抢票已截止」的活动会变成<b>「🧪 加入测试队列」</b>可点击，
+              用来联调抢票链路（开火 → 判定结果 → 重试 → 收尾）—— 平时几乎没有活动处于放票窗口内，不开这个开关就没法测。
+              <b>测完请关掉。</b>
+            </div>
           </div>
         </div>
 
@@ -1473,6 +1487,7 @@
           document.getElementById('cfg-ttl').value = globalConfig.cacheTtlMinutes || 120;
           document.getElementById('cfg-ttl-disp').innerText = globalConfig.cacheTtlMinutes || 120;
           document.getElementById('cfg-liveVotes').checked = globalConfig.liveVotes !== false;
+          document.getElementById('cfg-allowGrabAfterDeadline').checked = globalConfig.allowGrabAfterDeadline === true;
 
           // 更新源: 仍是 OWNER/REPO 占位时给出醒目提示
           const updateUrlEl = document.getElementById('cfg-updateBaseUrl');
@@ -1507,7 +1522,8 @@
         webhookUrl: document.getElementById('cfg-webhook').value.trim(),
         cacheTtlMinutes: Number(document.getElementById('cfg-ttl').value) || 120,
         liveVotes: document.getElementById('cfg-liveVotes').checked,
-        updateBaseUrl: document.getElementById('cfg-updateBaseUrl').value.trim()
+        updateBaseUrl: document.getElementById('cfg-updateBaseUrl').value.trim(),
+        allowGrabAfterDeadline: document.getElementById('cfg-allowGrabAfterDeadline').checked
       };
       // 只有确实填了新 Token 才提交该字段; 留空=保持服务端已绑定的 Token 不变
       if (rawToken && rawToken !== '******') newCfg.token = rawToken;
@@ -1754,14 +1770,21 @@
         listEl.innerHTML = '<div style="text-align:center; grid-column: 1/-1; padding: 4rem; color: #94a3b8;">正在加载活动列表...</div>';
       }
       try {
-        const url = opts.force ? '/api/activities?force=1' : '/api/activities';
+        const url = opts.scope
+          ? `/api/activities?scope=${opts.scope}`
+          : (opts.force ? '/api/activities?force=1' : '/api/activities');
         const res = await fetch(url).then(r => r.json());
         const rows = res.rows || (res.data && res.data.rows) || [];
         // 首次同步失败且无任何缓存数据时, 直接展示错误卡(而非误导性的"暂无活动")
         if (res.ok && Array.isArray(rows) && !(rows.length === 0 && res.error)) {
           allActivities = rows;
           totalActivities = Number(res.total) || rows.length;
-          cacheMeta = { savedAt: res.savedAt || null, syncing: !!res.syncing };
+          cacheMeta = {
+            savedAt: res.savedAt || null,
+            syncing: !!res.syncing,
+            partial: !!res.partial,
+            progress: res.progress || null
+          };
           renderActivityListView();
           renderCacheStatus();
           // 首次同步尚未完成: 后台自动轮询直到有数据
@@ -1798,9 +1821,23 @@
     }
 
     // 强制从校方重新同步 (后台进行, 界面继续可用)
+    /**
+     * 【更新】只同步第一页 —— 与校方活动界面的行为一致(它同样只先给第一页)。
+     * 轻量快速, 用来确认"有没有新活动放出来"; 不会把本地已有的历史活动冲掉。
+     */
     async function refreshActivities() {
-      showToast('🔄 正在后台同步全校活动与实时余票…');
-      await loadActivities({ force: true, silent: true });
+      showToast('🔄 正在同步最新一页活动（与校方界面一致）…');
+      await loadActivities({ scope: 'page1', silent: true });
+    }
+
+    /**
+     * 【获取所有活动】全量逐页拉取全校活动 —— 这是真正"贵"的操作
+     * (20+ 次列表请求 + 活跃行详情), 因此单独做成一个按钮, 由用户显式触发。
+     */
+    async function fetchAllActivities() {
+      if (!confirm('将逐页拉取全校全部活动（约 20+ 次请求），用于本地分页与全校搜索。\n\n期间可继续浏览，完成后会自动刷新。确定开始吗？')) return;
+      showToast('📥 正在获取全校所有活动，请稍候…');
+      await loadActivities({ scope: 'all', silent: true });
     }
 
     // 单场活动即时查询实时余票
@@ -1890,9 +1927,14 @@
         parts.push(`🕐 本地缓存更新于 ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`);
       }
       if (cacheMeta.syncing) {
-        parts.push('🔄 后台同步中…（无需等待，可继续浏览）');
+        const pg = cacheMeta.progress;
+        const detail = pg && pg.page ? `（第 ${pg.page}${pg.pages ? '/' + pg.pages : ''} 页，已获取 ${pg.rows || 0} 场）` : '';
+        parts.push(`🔄 正在获取全校活动${detail}…（无需等待，可继续浏览）`);
+      } else if (cacheMeta.partial) {
+        // 只同步过第一页时如实告知: 本地分页/搜索暂时只能覆盖已缓存的那些活动
+        parts.push('⚠️ 仅同步了最新一页，点【获取所有活动】可拉取全校活动用于分页与搜索');
       } else if (cacheMeta.savedAt) {
-        parts.push('✅ 数据已是最新');
+        parts.push('✅ 全校活动已完整缓存');
       } else {
         parts.push('⏳ 首次同步中…');
       }
@@ -1965,6 +2007,9 @@
       }
 
       const activeIdSet = new Set(activeTasks.filter(t => t.isRunning).map(t => String(t.activityId)));
+      // 测试开关: 允许对已截止活动挂机(见【参数设置】)。
+      // 决定卡片按钮是"置灰不可点"还是"🧪 加入测试队列"。
+      const allowGrabAfterDeadline = !!(globalConfig && globalConfig.allowGrabAfterDeadline);
 
       listEl.innerHTML = list.map(item => {
         const isQueued = activeIdSet.has(String(item.id));
@@ -2025,12 +2070,22 @@
             </button>
           `;
         } else if (isGrabEnded) {
-          // 抢票时间之外：已截止！校方通道关闭，无论是否有余票都不能抢
-          actionBtn = `
-            <button class="btn btn-outline btn-card-action" disabled style="opacity:0.65; cursor:not-allowed; border-color:#cbd5e1; color:#475569;" title="常规放票已于 ${escapeHtml(item.academicTicketEndtime || '')} 截止，校方已关闭抢票通道，无论是否有余票均无法抢票">
-              🛑 抢票已截止
-            </button>
-          `;
+          // 抢票时间之外：已截止！校方通道关闭，无论是否有余票都不能抢。
+          // 例外: 开启「允许对已截止活动挂机（测试）」时放行, 用于联调抢票链路
+          //       —— 平时几乎没有活动处于放票窗口内, 不开这个开关就没法测。
+          if (allowGrabAfterDeadline) {
+            actionBtn = `
+              <button class="btn btn-outline btn-card-action" onclick="toggleSnipe('${item.id}')" style="border-color:#f59e0b; color:#b45309;" title="测试模式已开启：该活动抢票已于 ${escapeHtml(item.academicTicketEndtime || '')} 截止，校方会拒绝提交，但可以加入队列用来联调抢票系统">
+                🧪 加入测试队列
+              </button>
+            `;
+          } else {
+            actionBtn = `
+              <button class="btn btn-outline btn-card-action" disabled style="opacity:0.65; cursor:not-allowed; border-color:#cbd5e1; color:#475569;" title="常规放票已于 ${escapeHtml(item.academicTicketEndtime || '')} 截止，校方已关闭抢票通道，无论是否有余票均无法抢票。若仅为测试抢票系统，可在【参数设置】中开启「允许对已截止活动挂机」">
+                🛑 抢票已截止
+              </button>
+            `;
+          }
         } else if (isActOngoing) {
           actionBtn = `
             <button class="btn btn-outline btn-card-action" disabled style="opacity:0.65; cursor:not-allowed; border-color:#fde68a; color:#b45309;" title="该学术活动正在开展中，抢票通道已关闭">

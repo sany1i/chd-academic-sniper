@@ -57,7 +57,10 @@ function loadConfig() {
     webhookUrl: '',
     cacheTtlMinutes: 120,
     liveVotes: true,
-    updateBaseUrl: 'https://cdn.jsdelivr.net/gh/OWNER/REPO@main/dist'
+    updateBaseUrl: 'https://cdn.jsdelivr.net/gh/OWNER/REPO@main/dist',
+    // 测试开关: 允许对"抢票已截止"的活动挂机, 用于联调抢票链路。
+    // 默认关闭 —— 正常情况下截止后向校方发请求只会拿到"抢票已截止", 属无效流量。
+    allowGrabAfterDeadline: false
   };
 }
 

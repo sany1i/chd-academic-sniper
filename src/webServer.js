@@ -18,13 +18,15 @@ const CONFIG_PATH = path.resolve(__dirname, '../config.json');
  * 截止后通道关闭; 此时无论是否存在退票回流余票都无法提交。
  *
  * 前端把按钮置灰只是"看不见的锁" —— 直接调 API、或窗口关闭时仍在跑的老挂起任务
- * 依然会继续砸校方服务器。因此这里在服务端也拦一道, 与 SniperEngine 内部的两道
- * 检查共同构成完整闭环。
+ * 依然会继续砸校方服务器。因此这里在服务端也拦一道。
  *
+ * @param allowOverride 来自 config.allowGrabAfterDeadline: 测试开关。
+ *        开启后放行已截止活动, 用于联调抢票链路(平时几乎没有活动处于放票窗口内)。
  * @returns {string|null} 通过返回 null, 否则返回可直接展示给用户的中文原因
  */
-function grabWindowError(activity) {
+function grabWindowError(activity, allowOverride = false) {
   if (!activity) return null;
+  if (allowOverride) return null;   // 测试模式: 不做截止拦截
   const endStr = activity.academicTicketEndtime;
   if (!endStr) return null; // 校方未给截止时间 → 不做限制, 保持向后兼容
   const endMs = new Date(String(endStr).replace(/-/g, '/')).getTime();
@@ -371,10 +373,30 @@ export class WebServer {
         }
 
         // 活动大厅: 优先读本地持久缓存(校园网流量保护), 后台自适应同步
-        // 参数: force=1 强制重新同步(仍先返回现有缓存, 同步在后台进行)
+        //
+        // 参数 scope 用来区分两种「刷新」的代价, 由用户自己决定:
+        //   scope=page1 → 只同步第一页(与校方活动界面的行为一致, 轻量快速)
+        //   scope=all   → 全量逐页拉取全校活动(20+ 次列表请求 + 活跃行详情, 较慢)
+        //   不传        → 默认: 缓存优先, 过期/未同步完才在后台自适应同步
+        // 参数 force=1 仅对默认路径有意义(强制后台重同步)。
         if (pathname === '/api/activities') {
           const force = parsedUrl.searchParams.get('force') === '1';
+          const scope = parsedUrl.searchParams.get('scope');
           try {
+            if (scope === 'page1') {
+              return sendJson(await this.activities.refreshFirstPage());
+            }
+            if (scope === 'all') {
+              // 全量同步耗时较长, 不阻塞这次请求: 立即返回当前缓存(带 syncing=true),
+              // 完成时通过 SSE 的 activities-synced 事件通知前端静默刷新。
+              // 这样即便校园网慢也不会把 HTTP 请求拖到超时。
+              if (!this.activities.syncing) {
+                this.activities.sync();
+              }
+              const view = this.activities.getView();
+              view.syncing = true;
+              return sendJson(view);
+            }
             const view = await this.activities.serve(force);
             return sendJson(view);
           } catch (err) {
@@ -514,7 +536,7 @@ export class WebServer {
             const activity = detailRes.data;
 
             // 抢票窗口合规闸门: 截止后拒绝入队, 不创建任何引擎(也就不会有任何请求)
-            const winErr = grabWindowError(activity);
+            const winErr = grabWindowError(activity, this.config.allowGrabAfterDeadline === true);
             if (winErr) {
               rejected.push({ id: sId, name: activity.academicName, reason: winErr });
               continue;
@@ -596,7 +618,7 @@ export class WebServer {
           } catch {
             act = null; // 详情拿不到时放行, 由校方接口自身给出最终判定
           }
-          const winErr = grabWindowError(act);
+          const winErr = grabWindowError(act, this.config.allowGrabAfterDeadline === true);
           if (winErr) {
             return sendJson({ ok: false, error: winErr }, 409);
           }

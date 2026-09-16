@@ -11,6 +11,7 @@
  */
 import { SniperEngine } from '../src/sniper.js';
 import { TimeSynchronizer } from '../src/timeSync.js';
+import { ChdApi } from '../src/api.js';
 
 let pass = 0;
 let fail = 0;
@@ -326,6 +327,120 @@ async function testGrabWindow() {
   }
 }
 
+// ---------- 6. 时钟偏移估计量（多样本均值 vs 最小 RTT 单样本） ----------
+
+async function testOffsetEstimator() {
+  console.log('\n【6】时钟偏移估计量（截断补偿 + 多样本均值）\n');
+
+  // 构造: 4 次采样里 RTT 最小的那次 offset 明显偏离(模拟 Date 头秒截断的相位误差),
+  // 其余三次一致。若仍按"取最小 RTT 的单样本", 结果会等于那个偏离值 0;
+  // 正确实现应返回四者均值 (-1000*3 + 0)/4 = -750。
+  const desired = [-1000, -1000, -1000, 0];
+  const rtts = [50, 60, 70, 10];
+  let idx = 0;
+  const ts = new TimeSynchronizer({
+    getServerDate: async () => {
+      const d = desired[idx], r = rtts[idx];
+      idx++;
+      return { serverTime: Date.now() + d, rtt: r };
+    }
+  });
+
+  const res = await ts.sync(4);
+  check('★新增: 偏移取多样本均值(≈ -750)', Math.abs(res.clockOffset - (-750)) < 60, `实际 ${res.clockOffset}`);
+  check('★新增: 不再等于"最小 RTT 单样本"(0)', Math.abs(res.clockOffset - 0) > 300, `实际 ${res.clockOffset}`);
+  check('rtt 仍报告最小值(网络质量指标)', res.rtt === 10, `实际 ${res.rtt}`);
+  check('返回样本数, 便于排查', res.samples === 4, `实际 ${res.samples}`);
+
+  // 单样本时退化为该样本本身(不应崩)
+  let j = 0;
+  const ts1 = new TimeSynchronizer({
+    getServerDate: async () => ({ serverTime: Date.now() - 1234 + (j++ === 0 ? 0 : 0), rtt: 40 })
+  });
+  const r1 = await ts1.sync(1);
+  check('单样本时结果即该样本(≈ -1234)', Math.abs(r1.clockOffset - (-1234)) < 60, `实际 ${r1.clockOffset}`);
+}
+
+// ---------- 7. HTTP Date 头秒截断补偿 ----------
+
+async function testDateTruncationCompensation() {
+  console.log('\n【7】HTTP Date 头「秒截断」补偿\n');
+
+  check('补偿常量已定义且为 500ms', ChdApi.DATE_TRUNCATION_COMPENSATION_MS === 500,
+    `实际 ${ChdApi.DATE_TRUNCATION_COMPENSATION_MS}`);
+
+  // 桩化 fetch: 固定 Date 头, 观察反推出的 serverTime 是否包含补偿
+  const origFetch = global.fetch;
+  const fixedMs = Date.UTC(2026, 8, 16, 14, 0, 0);   // 整秒, 无小数
+  const fixedDate = new Date(fixedMs).toUTCString();
+  global.fetch = async () => ({
+    status: 200,
+    headers: { get: h => (String(h).toLowerCase() === 'date' ? fixedDate : null) },
+    text: async () => '{"code":200}'
+  });
+  try {
+    const api = new ChdApi({ token: 'x', baseUrl: 'https://example.com' });
+    const { serverTime, rtt } = await api.getServerDate();
+    const extra = serverTime - fixedMs;
+    // extra = rtt/2 + 500; 本地 RTT 通常几毫秒, 但不设上限过严, 只要明确 >= 500 即证明补偿生效
+    check('★新增: serverTime 已加 500ms 截断补偿', extra >= 500, `实际 +${extra}ms (rtt=${rtt}ms)`);
+    check('补偿量合理(rtt/2 + 500 以内)', extra < 500 + Math.ceil(rtt / 2) + 60, `实际 +${extra}ms`);
+  } finally {
+    global.fetch = origFetch;
+  }
+}
+
+// ---------- 8. 测试开关: 允许对已截止活动挂机 ----------
+
+async function testAllowGrabAfterDeadline() {
+  console.log('\n【8】测试开关「允许对已截止活动挂机」\n');
+
+  const quiet = console.log;
+  const fmtLocal = d => `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${d.getMinutes()}:${d.getSeconds()}`;
+  const endedActivity = () => ({
+    id: '8804',
+    academicName: '已截止但开启测试开关',
+    academicTicketStarttime: fmtLocal(new Date(Date.now() - 7200_000)),
+    academicTicketEndtime: fmtLocal(new Date(Date.now() - 3600_000))
+  });
+
+  async function boot(config, label) {
+    let wave = 0;
+    const api = {
+      formatClientTime: () => '2026-9-16 19:00:00',
+      submitRegistration: async () => { wave++; return { status: 200, data: { code: 200, msg: '报名成功' } }; }
+    };
+    const engine = new SniperEngine({
+      api, timeSync: null, notifier: { send: async () => {} },
+      config: { advanceMs: 100, intervalMs: 10, maxRetries: 5, concurrency: 1, ...config }
+    });
+    const q = console.log;
+    console.log = () => {};
+    let err = null, result = null;
+    try {
+      result = await engine.start(endedActivity(), { id: '1', xm: '测试同学', szxy: '信息工程学院', sznj: '2023' });
+    } catch (e) { err = e; } finally { console.log = q; }
+    return { err, result, wave, label };
+  }
+
+  // 默认关闭: 必须拒绝启动且零请求(合规闸门不能因为加了开关就失效)
+  {
+    const { err, wave } = await boot({}, '默认');
+    check('★回归: 默认关闭时, 已截止活动仍被拒绝启动', err !== null && /抢票已截止/.test(err.message),
+      err ? err.message : '未抛错');
+    check('★回归: 默认关闭时零请求发出', wave === 0, `实际 ${wave}`);
+  }
+
+  // 开启开关: 放行并真的发出请求
+  {
+    const { err, result, wave } = await boot({ allowGrabAfterDeadline: true }, '测试模式');
+    check('★新增: 开启测试开关后不再拒绝启动', err === null, err ? err.message : '');
+    check('★新增: 测试模式下确实发出了冲刺请求', wave > 0, `实际 ${wave}`);
+    check('★新增: 测试模式下能正常判定成功', result && result.success === true, JSON.stringify(result));
+    check('★新增: 测试模式下不会误报"窗口关闭"', result && result.windowClosed === false, JSON.stringify(result));
+  }
+}
+
 async function main() {
   console.log('========================================================');
   console.log(' 回归测试: 抢票结果语义 + 时钟校准');
@@ -336,6 +451,9 @@ async function main() {
   await testTimeSync();
   await testLockLifecycle();
   await testGrabWindow();
+  await testOffsetEstimator();
+  await testDateTruncationCompensation();
+  await testAllowGrabAfterDeadline();
 
   console.log('\n========================================================');
   console.log(` 结果: ${pass} 通过, ${fail} 失败`);

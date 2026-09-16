@@ -60,6 +60,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var cacheError by mutableStateOf<String?>(null)
         private set
+    /** 是否已全量同步过(false = 只拉到过第一页) */
+    var cachePartial by mutableStateOf(true)
+        private set
+    /** 全量同步进度 */
+    var syncProgress by mutableStateOf<com.chd.academicsniper.core.ActivityCache.SyncProgress?>(null)
+        private set
     var loading by mutableStateOf(true)
         private set
 
@@ -152,7 +158,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         cacheSavedAt = view.savedAt
         syncing = view.syncing
         cacheError = view.error
+        cachePartial = view.partial
+        syncProgress = view.progress
         if (page > pageCount) page = pageCount
+    }
+
+    /**
+     * 【更新】只同步第一页 —— 与校方活动界面的行为一致(它同样只先给第一页)。
+     * 轻量快速, 用来确认"有没有新活动放出来"。
+     */
+    fun refreshFirstPage() {
+        viewModelScope.launch {
+            syncing = true
+            val view = container.activityCache.refreshFirstPage()
+            applyView(view)
+            toast = "已同步最新一页（${view.rows.size} 场在本地缓存中）"
+        }
+    }
+
+    /**
+     * 【获取所有活动】全量逐页拉取全校活动 —— 真正"贵"的操作,
+     * 单独做成按钮由用户显式触发。期间界面显示进度, 完成后本地分页/搜索覆盖全校。
+     */
+    fun fetchAllActivities() {
+        viewModelScope.launch {
+            syncing = true
+            syncProgress = com.chd.academicsniper.core.ActivityCache.SyncProgress(1, null, activities.size)
+            val view = container.activityCache.sync()
+            applyView(view)
+            toast = if (view.error != null) {
+                "获取失败：${view.error}"
+            } else {
+                "已获取全校 ${view.rows.size} 场活动"
+            }
+        }
     }
 
     fun requestFullSync() {

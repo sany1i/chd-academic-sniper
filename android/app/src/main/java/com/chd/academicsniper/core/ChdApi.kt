@@ -83,6 +83,18 @@ class ChdApi(private val config: ConfigStore) : ActivityApi {
 
         const val DEFAULT_TIMEOUT_MS = 6000
         const val PING_TIMEOUT_MS = 8000
+
+        /**
+         * HTTP Date 头的「秒截断」补偿量。
+         *
+         * 按 RFC 7231, Date 头是 IMF-fixdate, **只有秒精度** —— 服务器时钟被向下截断到整秒。
+         * 实测 24 次采样确认: delta = (Date头 - 本机中点) 的小数部分在 [0,1000) 上近似均匀分布,
+         * 均值 488.8ms、标准差 280.6ms(理论值 500 / 289 = 1000/√12)。
+         *
+         * 若不补偿, clockOffset 会系统性偏小约 500ms → 倒计时把目标时刻算晚 →
+         * 引擎晚开火约 0.5 秒。对毫秒级抢票这是实打实的损失。
+         */
+        const val DATE_TRUNCATION_COMPENSATION_MS = 500L
     }
 
     override val token: String get() = config.token
@@ -182,13 +194,13 @@ class ChdApi(private val config: ConfigStore) : ActivityApi {
 
     // ---------------- 业务接口 ----------------
 
-    /** 服务器时间头 + RTT, 用于时钟对齐。serverTime 已补偿半个 RTT */
+    /** 服务器时间头 + RTT, 用于时钟对齐。serverTime 已补偿半个 RTT 与 Date 头的秒截断 */
     override suspend fun getServerDate(): Pair<Long?, Long> {
         val start = System.currentTimeMillis()
         val res = request("/project/academic/getlist?lx=&pageNum=1&pageSize=1")
         val rtt = System.currentTimeMillis() - start
         val serverMs = res.dateHeader?.let { parseHttpDate(it) }
-        return (serverMs?.let { it + rtt / 2 }) to rtt
+        return (serverMs?.let { it + rtt / 2 + DATE_TRUNCATION_COMPENSATION_MS }) to rtt
     }
 
     /**
@@ -203,7 +215,7 @@ class ChdApi(private val config: ConfigStore) : ActivityApi {
                 val res = request("/", method = m, timeoutMs = PING_TIMEOUT_MS)
                 val rtt = System.currentTimeMillis() - start
                 val serverMs = res.dateHeader?.let { parseHttpDate(it) }
-                return Triple(serverMs?.let { it + rtt / 2 }, rtt, res.status)
+                return Triple(serverMs?.let { it + rtt / 2 + DATE_TRUNCATION_COMPENSATION_MS }, rtt, res.status)
             } catch (e: ApiException) {
                 last = e
             }

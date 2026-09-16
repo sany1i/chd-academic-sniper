@@ -52,8 +52,19 @@ class ActivityCache(
         val total: Int,
         val savedAt: Long?,
         val syncing: Boolean,
-        val error: String?
+        val error: String?,
+        /** 是否已全量同步过。false 表示只拉到过第一页, 本地分页/搜索覆盖不全 */
+        val partial: Boolean,
+        /** 全量同步进度 */
+        val progress: SyncProgress?
     )
+
+    /** 全量同步进度(供界面显示"正在获取全部活动 x/y 页") */
+    data class SyncProgress(val page: Int, val pages: Int?, val rows: Int)
+
+    /** 活动排序: 按抢票时间倒序, 无抢票时间的排最后。两条同步路径共用, 避免漂移。 */
+    private val rowComparator =
+        compareByDescending<Activity> { it.ticketStartMs ?: Long.MIN_VALUE }.thenBy { it.id }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val guard = Mutex()
@@ -67,6 +78,15 @@ class ActivityCache(
 
     @Volatile
     var lastError: String? = null
+        private set
+
+    @Volatile
+    var totalSynced: Boolean = false
+        private set
+
+    /** 全量同步进度; 空闲时为 null */
+    @Volatile
+    var progress: SyncProgress? = null
         private set
 
     private var lastBootstrapAt = 0L
@@ -136,7 +156,9 @@ class ActivityCache(
             savedAt = c?.savedAt,
             syncing = syncing,
             // 完全没有数据且最后同步失败时, 把原因带给界面展示(而不是显示误导性的"暂无活动")
-            error = if (rows.isEmpty() && lastError != null && !syncing) lastError else null
+            error = if (rows.isEmpty() && lastError != null && !syncing) lastError else null,
+            partial = c?.partial ?: true,
+            progress = progress
         )
     }
 
@@ -276,6 +298,54 @@ class ActivityCache(
         }
     }
 
+    /**
+     * 只同步第一页 —— 与校方活动界面的行为一致(它同样只先给第一页)。
+     *
+     * 为什么单独做一个入口:
+     *   全量同步要逐页拉 20+ 次列表请求 + 活跃行详情, 在移动网络下并不便宜;
+     *   而多数时候用户只想知道"有没有新活动放出来"。校方界面就是只给第一页,
+     *   所以这里提供一个同样轻量的「更新」动作, 把"快速刷新"与"拉全校"分开,
+     *   由用户自己决定要不要付全量的代价(界面上是另一个【获取所有活动】按钮)。
+     *
+     * 合并策略: 第一页的行覆盖同 id 的旧行, 其余历史活动原样保留 ——
+     * 快速刷新不会把本地已有的 450+ 场历史活动冲掉, 本地分页/搜索照旧可用。
+     */
+    suspend fun refreshFirstPage(): CacheView {
+        if (syncing) return getView()      // 正在全量同步时不要并发插队
+        syncing = true
+        progress = SyncProgress(1, 1, 0)
+        try {
+            val page = fetchPage(1)
+            if (page.rows.isNotEmpty()) {
+                for (row in page.rows) row.totalVotes = row.votes ?: 0
+                enrichRows(page.rows.filter { isActiveRow(it) })
+
+                val prev = load()
+                val byId = LinkedHashMap<String, Activity>()
+                prev?.activities?.forEach { byId[it.id] = it }
+                page.rows.forEach { byId[it.id] = it }     // 第一页覆盖同 id
+                val merged = byId.values.sortedWith(rowComparator)
+
+                cache = CacheData(
+                    savedAt = System.currentTimeMillis(),
+                    total = if (page.total > 0) page.total else (prev?.total ?: merged.size),
+                    // 从未全量同步过则仍标 partial, 界面据此提示"建议点【获取所有活动】"
+                    partial = prev?.partial ?: true,
+                    activities = merged.toMutableList()
+                )
+                lastError = null
+                save()
+            }
+        } catch (e: Exception) {
+            // 失败保留旧缓存, 只记录原因(由 getView 带给界面)
+            lastError = e.message
+        } finally {
+            syncing = false
+            progress = null
+        }
+        return getView()
+    }
+
     /** 全量同步: 逐页拉取全校列表直到最后一页(或拉满服务器声明总数), 封顶 MAX_PAGES 页 */
     suspend fun sync(): CacheView {
         val existing = guard.withLock {
@@ -299,7 +369,10 @@ class ActivityCache(
         try {
             var pageTotal = 0
             for (page in 1..MAX_PAGES) {
+                progress = SyncProgress(page, null, all.size)
                 val (rows, t) = fetchPage(page)
+                // 服务器声明了总数就能算出总页数, 供界面显示进度
+                if (t > 0) progress = SyncProgress(page, minOf(MAX_PAGES, (t + PAGE_SIZE - 1) / PAGE_SIZE), all.size)
                 if (t > 0) pageTotal = t
                 if (rows.isEmpty()) break
                 if (pageTotal > 0) total = pageTotal
@@ -317,27 +390,27 @@ class ActivityCache(
                 if (pageTotal > 0 && seen.size >= pageTotal) break
             }
 
-            // 仅对活跃行抓取实时余票详情; 历史行标记为已抢完(零请求)
+            // 仅对活跃行抓取实时余票详情
             enrichRows(all.filter { isActiveRow(it) })
-            for (row in all) {
-                if (!isActiveRow(row) && row.remainingVotes == null) row.remainingVotes = 0
-            }
+            // 历史行(非活跃)不探测余票, 因此**不能**把它写成 0 ——
+            // 那会让界面把每一场已结束的活动都谎报成"已抢光"(这正是之前的问题)。
+            // 保持 null 表达"未探测", 由界面按活动状态显示"活动已结束 / 抢票截止"。
+            // (与桌面版不同: 桌面版的卡片徽章本就按状态分支显示, 不受此影响)
 
             // 网络中断等情况下, 用旧缓存补齐本次未能拉取的历史行
             load()?.activities?.let { prev ->
                 for (old in prev) {
                     if (seen.add(old.id)) {
-                        if (old.remainingVotes == null) old.remainingVotes = 0
                         all.add(old)
                     }
                 }
             }
 
             // 按抢票时间倒序稳定排序(无抢票时间的排最后)
-            all.sortWith(compareByDescending<Activity> { it.ticketStartMs ?: Long.MIN_VALUE }
-                .thenBy { it.id })
+            all.sortWith(rowComparator)
 
             cache = CacheData(System.currentTimeMillis(), total, partial = false, activities = all)
+            totalSynced = true
             lastError = null
             save()
         } catch (e: Exception) {
@@ -345,6 +418,7 @@ class ActivityCache(
             lastError = e.message
         } finally {
             syncing = false
+            progress = null
         }
 
         return getView()
@@ -362,7 +436,6 @@ class ActivityCache(
             if (rows.isNotEmpty()) {
                 for (row in rows) {
                     row.totalVotes = row.votes ?: 0
-                    if (!isActiveRow(row) && row.remainingVotes == null) row.remainingVotes = 0
                 }
                 enrichRows(rows.filter { isActiveRow(it) })
 
@@ -371,10 +444,7 @@ class ActivityCache(
                 if (prev != null) {
                     val got = merged.map { it.id }.toHashSet()
                     for (old in prev.activities) {
-                        if (got.add(old.id)) {
-                            if (old.remainingVotes == null) old.remainingVotes = 0
-                            merged.add(old)
-                        }
+                        if (got.add(old.id)) merged.add(old)
                     }
                 }
                 lastError = null

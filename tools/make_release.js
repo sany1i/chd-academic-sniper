@@ -234,7 +234,9 @@ async function main() {
     liveVotes: true,
     // 自动更新源: 发布后把 OWNER/REPO 换成你的 GitHub 账号与仓库名
     // (jsDelivr 在大陆校园网通常比 raw.githubusercontent 更稳; 也可换自建地址)
-    updateBaseUrl: 'https://cdn.jsdelivr.net/gh/OWNER/REPO@main/dist'
+    updateBaseUrl: 'https://cdn.jsdelivr.net/gh/OWNER/REPO@main/dist',
+    // 测试开关: 允许对"抢票已截止"的活动挂机。出厂关闭(避免无效请求)。
+    allowGrabAfterDeadline: false
   };
   fs.writeFileSync(path.join(DIST_DIR, 'config.json'), JSON.stringify(cleanConfig, null, 2), 'utf-8');
   console.log('   ✅ 安全配置生成完毕（Token 已重置为空，待使用者本人填入）。');

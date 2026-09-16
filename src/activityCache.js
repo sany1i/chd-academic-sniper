@@ -24,6 +24,22 @@ const DETAIL_TTL_MS = 45 * 1000;           // 详情短缓存
 const DETAIL_BATCH = 5;                    // 详情并发上限(校园网慢, 限流更稳)
 const BOOTSTRAP_COOLDOWN_MS = 8000;        // 首帧同步失败后的重试冷却(防止持续锤击校方)
 
+/**
+ * 活动排序: 按抢票时间倒序, 无抢票时间的排最后, 同时间按 id 稳定排序。
+ * 抽成公共函数是因为"只拉第一页"和"全量拉取"两条路径都要用同一种排序,
+ * 两处各写一遍迟早会漂移。
+ */
+function sortRows(list) {
+  return list.sort((a, b) => {
+    const ta = parseTime(a.academicTicketStarttime);
+    const tb = parseTime(b.academicTicketStarttime);
+    if (isNaN(ta) && isNaN(tb)) return String(a.id).localeCompare(String(b.id));
+    if (isNaN(ta)) return 1;
+    if (isNaN(tb)) return -1;
+    return (tb - ta) || String(a.id).localeCompare(String(b.id));
+  });
+}
+
 /** 解析校方时间串 "YYYY-M-D H:m:s" 为本地毫秒 (与 sniper.js 保持一致) */
 function parseTime(str) {
   if (!str) return NaN;
@@ -43,6 +59,8 @@ export class ActivityCache {
     this.lastBootstrapAt = 0;   // 最近一次首帧同步时间(失败冷却用)
     this.lastError = null;      // 最近一次同步失败原因(无数据时上报前端)
     this.detailCache = new Map(); // activityId -> { t, data } 45 秒短缓存
+    // 全量同步进度(供界面显示"正在获取全部活动 x/y 页")
+    this.progress = { page: 0, pages: null, rows: 0 };
   }
 
   // ---------- 缓存存取 ----------
@@ -85,7 +103,10 @@ export class ActivityCache {
       rows: c ? c.activities : [],
       total: c ? c.total : 0,
       savedAt: c ? c.savedAt : null,
-      syncing: !!this.syncing
+      syncing: !!this.syncing,
+      // 未全量同步过(只拉了第一页)时如实告知, 供界面提示"可点【获取所有活动】补齐"
+      partial: c ? !!c.partial : true,
+      progress: { ...this.progress }
     };
     // 完全没有数据且最后同步失败时, 把原因带给前端展示
     if (view.rows.length === 0 && this.lastError && !this.syncing) {
@@ -234,6 +255,66 @@ export class ActivityCache {
     await Promise.all(rows.slice(0, Math.min(DETAIL_BATCH, rows.length)).map(worker));
   }
 
+  /**
+   * 只同步第一页 —— 与校方活动界面的行为一致(它同样只先给第一页)。
+   *
+   * 为什么单独做一个入口:
+   *   全量同步要逐页拉 20+ 次列表请求 + 活跃行详情, 在慢速校园网下并不便宜;
+   *   而绝大多数时候用户只想知道"有没有新活动放出来"。校方界面就是只给第一页,
+   *   所以这里提供一个同样轻量的「更新」动作, 把"快速刷新"和"拉全校"彻底分开,
+   *   由用户自己决定要不要付全量的代价(界面上是另一个【获取所有活动】按钮)。
+   *
+   * 合并策略: 第一页的行覆盖同 id 的旧行, 其余历史活动原样保留 ——
+   * 这样"快速刷新"不会把本地已有的 450+ 场历史活动冲掉, 本地分页/搜索照旧可用。
+   * 不触发后台全量同步, 不改变 partial 标记(没全量同步过就仍然是 partial)。
+   */
+  async refreshFirstPage() {
+    if (this.syncPromise) return this.syncPromise;   // 正在全量同步时不要并发插队
+    this.syncing = true;
+    try {
+      this.progress = { page: 1, pages: 1, rows: 0 };
+      const { rows, total } = await this.fetchPage(1);
+      if (rows && rows.length > 0) {
+        for (const row of rows) row.totalVotes = Number(row.academicVotes) || 0;
+        // 只为活跃行抓实时余票(第一页里通常只有几场是活跃的)
+        await this.enrichRows(rows.filter(r => this.isActiveRow(r)));
+        // 历史行(非活跃)与全量同步保持一致: 余票定格为 0, 由界面按状态显示"活动已结束"
+        for (const row of rows) {
+          if (!this.isActiveRow(row) && row.remainingVotes === undefined) {
+            row.remainingVotes = 0;
+          }
+        }
+
+        const prev = this.load();
+        const byId = new Map();
+        for (const oldRow of (prev && prev.activities) || []) byId.set(String(oldRow.id), oldRow);
+        for (const row of rows) byId.set(String(row.id), row);   // 第一页覆盖同 id
+        const merged = sortRows([...byId.values()]);
+
+        this.cache = {
+          savedAt: Date.now(),
+          total: total || (prev ? prev.total : merged.length),
+          // 从未全量同步过则仍标 partial, 界面可据此提示"建议点【获取所有活动】"
+          partial: prev ? !!prev.partial : true,
+          activities: merged
+        };
+        this.lastError = null;
+        this.save();
+      }
+    } catch (err) {
+      // 失败保留旧缓存, 只记录原因(由 getView 带给界面)
+      this.lastError = err.message;
+      console.error('⚠️ 第一页刷新失败(保留旧缓存):', err.message);
+    } finally {
+      this.syncing = false;
+      this.progress = { page: 0, pages: null, rows: 0 };
+    }
+    if (this.onSynced) {
+      try { this.onSynced(); } catch {}
+    }
+    return this.getView();
+  }
+
   /** 全量同步: 逐页拉取全校列表直到最后一页(或拉满服务器声明总数), 封顶 MAX_PAGES 页 */
   async sync() {
     if (this.syncPromise) return this.syncPromise;
@@ -251,7 +332,10 @@ export class ActivityCache {
       // 流量关键点在于详情: 实时余票只对"抢票未过"的活跃行抓取, 历史行零详情请求。
       let pageTotal = 0;
       for (let page = 1; page <= MAX_PAGES; page++) {
+        this.progress = { page, pages: null, rows: all.length };
         const { rows, total: t } = await this.fetchPage(page);
+        // 服务器声明了总数就能算出总页数, 供界面显示进度
+        if (t) this.progress.pages = Math.min(MAX_PAGES, Math.ceil(t / PAGE_SIZE));
         if (t) pageTotal = t;
         if (!rows || rows.length === 0) break;
         total = pageTotal || total;
@@ -297,14 +381,7 @@ export class ActivityCache {
       }
 
       // 按抢票时间倒序稳定排序 (无抢票时间的排最后)
-      all.sort((a, b) => {
-        const ta = parseTime(a.academicTicketStarttime);
-        const tb = parseTime(b.academicTicketStarttime);
-        if (isNaN(ta) && isNaN(tb)) return String(a.id).localeCompare(String(b.id));
-        if (isNaN(ta)) return 1;
-        if (isNaN(tb)) return -1;
-        return (tb - ta) || String(a.id).localeCompare(String(b.id));
-      });
+      sortRows(all);
 
       this.cache = { savedAt: Date.now(), total, partial: false, activities: all };
       this.lastError = null;

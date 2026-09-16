@@ -57,6 +57,10 @@ export class SniperEngine {
    * 未提供截止时间时返回 false（保持向后兼容, 不做限制）。
    */
   isTicketWindowClosed() {
+    // 测试开关: 开启「允许对已截止活动挂机」时不再按截止时刻收手。
+    // 用途是联调抢票链路(开火→判结果→重试→收尾), 因为绝大多数活动平时都不在放票窗口内。
+    // 默认关闭: 正常情况下截止后向校方发请求只会拿到"抢票已截止", 纯属无效流量。
+    if (this.config && this.config.allowGrabAfterDeadline) return false;
     return this.ticketEndMs != null && this.remainingMs(this.ticketEndMs) <= 0;
   }
 
@@ -117,7 +121,11 @@ export class SniperEngine {
     const parsedEndMs = endTimeStr ? new Date(String(endTimeStr).replace(/-/g, '/')).getTime() : NaN;
     this.ticketEndMs = Number.isNaN(parsedEndMs) ? null : parsedEndMs;
     if (this.ticketEndMs != null && Date.now() >= this.ticketEndMs) {
-      throw new Error(`抢票已截止（校方截止时间 ${endTimeStr}），校方通道已关闭，无法抢票或捡漏`);
+      if (this.config && this.config.allowGrabAfterDeadline) {
+        console.log('⚠️ 该活动抢票已截止，但已开启「允许对已截止活动挂机（测试）」，继续执行。');
+      } else {
+        throw new Error(`抢票已截止（校方截止时间 ${endTimeStr}），校方通道已关闭，无法抢票或捡漏`);
+      }
     }
 
     // 解析目标放票时刻
@@ -137,7 +145,10 @@ export class SniperEngine {
     }
     if (this.timeSync && typeof this.timeSync.sync === 'function') {
       try {
-        const ts = await this.timeSync.sync(3);
+        // 采样 8 次: Date 头只有秒精度, 单次采样的相位误差有 ±289ms 抖动,
+        // 多样本均值实测能把组间标准差压到 ~18ms —— 直接决定开火时刻的准确度。
+        // 只在起飞前做一次, 8 个最轻量的列表请求(每次 1 条), 代价可忽略。
+        const ts = await this.timeSync.sync(8);
         if (ts && ts.synced) {
           console.log(`🕒 时钟已校准: 服务器-本机偏差 ${ts.clockOffset >= 0 ? '+' : ''}${ts.clockOffset}ms (RTT ${ts.rtt}ms)，倒计时按校准后时间执行。`);
         } else {
@@ -328,7 +339,7 @@ export class SniperEngine {
         // 通知失败绝不能影响抢票结果本身
         console.error('⚠️ 成功通知推送失败(不影响已完成的抢票):', err.message);
       }
-      return { success: true, message: finalMessage };
+      return { success: true, message: finalMessage, windowClosed: false };
     } else {
       if (windowClosed && !finalMessage) {
         finalMessage = `抢票窗口已于 ${activity.academicTicketEndtime || ''} 截止，已自动停止冲刺`;

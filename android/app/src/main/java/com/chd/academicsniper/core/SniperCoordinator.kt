@@ -54,6 +54,8 @@ class SniperCoordinator(
      */
     fun grabWindowError(activity: Activity?): String? {
         if (activity == null) return null
+        // 测试开关: 放行已截止活动, 用于联调抢票链路
+        if (config.allowGrabAfterDeadline) return null
         val end = activity.ticketEndMs ?: return null   // 校方未给截止时间 → 不做限制
         if (System.currentTimeMillis() >= end) {
             return "抢票已截止（校方截止时间 ${activity.ticketEnd.orEmpty()}），校方通道已关闭，无法抢票或捡漏"

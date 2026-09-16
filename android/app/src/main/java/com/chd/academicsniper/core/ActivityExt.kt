@@ -23,17 +23,29 @@ val Activity.period: String
 val Activity.status: Classification.Status
     get() = Classification.statusOf(ticketStartMs, ticketEndMs, startMs, endMs)
 
-/** 用于"查余票"展示: 实时余票优先, 退回首屏配额快照, 再退回校方配额 */
-val Activity.displayVotes: Int
-    get() = remainingVotes ?: totalVotes ?: votes ?: 0
+/**
+ * 已探测到的实时余票。
+ * **null 表示"未探测", 不等于 0** —— 历史活动不抓详情(省流量),
+ * 若把它当 0 处理, 界面就会把每一场已结束的活动都谎报成"已抢光"。
+ */
+val Activity.probedVotes: Int?
+    get() = remainingVotes
 
 /** 有效配额(分母): 取配额快照与校方配额的较大者, 避免分母出现 0 */
 val Activity.votesCapacity: Int
     get() = maxOf(totalVotes ?: 0, votes ?: 0)
 
-/** 票是否已抢光 */
+/**
+ * 余票展示用数值。
+ * 只有**确实探测过**才算数; 未探测时退回首屏配额快照仅用于展示"配额 N",
+ * 不参与"是否抢光"的判断。
+ */
+val Activity.displayVotes: Int
+    get() = remainingVotes ?: totalVotes ?: votes ?: 0
+
+/** 票是否已抢光: 必须是「已探测到 0」, 未探测一律不算抢光 */
 val Activity.isSoldOut: Boolean
-    get() = displayVotes <= 0
+    get() = remainingVotes?.let { it <= 0 } ?: false
 
 /**
  * 抢票窗口是否已开启且未截止。

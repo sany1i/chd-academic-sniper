@@ -85,6 +85,20 @@ class ConfigStore(context: Context) {
         get() = prefs.getBoolean("foregroundService", true)
         set(v) = prefs.edit { putBoolean("foregroundService", v) }
 
+    /**
+     * 测试开关: 允许对「抢票已截止」的活动挂机。
+     *
+     * 默认关闭 —— 抢票仅允许在合法放票窗口期内进行, 截止后校方通道已关闭,
+     * 无论是否有退票回流余票都无法提交, 继续冲刺只会产生无效请求。
+     *
+     * 开启后活动大厅里「抢票已截止」的活动会变成可点击的「加入测试队列」,
+     * 用来联调抢票链路(开火 → 判定结果 → 重试 → 收尾) ——
+     * 平时几乎没有活动处于放票窗口内, 不开这个开关就没法测。**测完请关掉。**
+     */
+    var allowGrabAfterDeadline: Boolean
+        get() = prefs.getBoolean("allowGrabAfterDeadline", false)
+        set(v) = prefs.edit { putBoolean("allowGrabAfterDeadline", v) }
+
     /** 一次性清空(用于"退出登录") */
     fun clearAll() = prefs.edit { clear() }
 
