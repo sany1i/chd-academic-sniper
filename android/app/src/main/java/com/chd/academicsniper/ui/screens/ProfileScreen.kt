@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -63,10 +64,15 @@ fun ProfileScreen(vm: AppViewModel) {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            EmptyHint("尚未绑定 Token，无法读取学籍档案")
+            EmptyHint("尚未登录，无法读取学籍档案")
+            Button(
+                onClick = { vm.startCampusLogin() },
+                modifier = Modifier.padding(horizontal = 32.dp)
+            ) { Text("校园登录（学号 + 密码）") }
+            Spacer(Modifier.height(8.dp))
             Text(
-                text = "到【参数设置】粘贴微信中复制的活动链接即可完成绑定。",
-                fontSize = 13.sp,
+                text = "登录后自动获取凭证并读取你的学籍档案。",
+                fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

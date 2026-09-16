@@ -19,6 +19,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.CHDSniper">
 
         <activity
@@ -43,6 +44,17 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!--
+          校园统一认证登录: 在 WebView 里输学号+密码完成 CAS 登录,
+          登录后从活动系统页面读取 JWT —— 替代"从微信复制链接再粘贴"。
+        -->
+        <activity
+            android:name=".TokenLoginActivity"
+            android:exported="false"
+            android:label="校园登录"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.CHDSniper" />
 
         <!--
           挂机任务的前台服务: 让系统知道"用户正在等一个有时效的结果",

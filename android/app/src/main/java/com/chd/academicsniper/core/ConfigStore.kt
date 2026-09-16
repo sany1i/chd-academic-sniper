@@ -87,4 +87,13 @@ class ConfigStore(context: Context) {
 
     /** 一次性清空(用于"退出登录") */
     fun clearAll() = prefs.edit { clear() }
+
+    /**
+     * 上次校园登录用过的学号。
+     * 只记住学号, **绝不保存密码** —— 密码多打一次的成本,
+     * 远小于把学校账号密码长期留在手机上的风险。
+     */
+    var lastLoginId: String
+        get() = prefs.getString("lastLoginId", "").orEmpty()
+        set(v) = prefs.edit { putString("lastLoginId", v.trim()) }
 }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  网络安全配置。
+
+  背景: 活动系统的登录入口会 302 到 `http://ids.chd.edu.cn/authserver/login?...`
+  (注意是 http 而非 https; 服务器随后会 301 升到 https, 但中间这一步是明文)。
+  Android 9+ 默认禁止明文 HTTP, 不放开的话 WebView 里的统一认证页会直接加载失败。
+
+  这里刻意**只对这一个域名**放开明文, 不使用全局 usesCleartextTraffic ——
+  其余流量(校方接口、Webhook)依旧强制 HTTPS, 不牺牲整体安全性。
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">ids.chd.edu.cn</domain>
+    </domain-config>
+</network-security-config>

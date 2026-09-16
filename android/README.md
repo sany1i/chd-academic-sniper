@@ -9,11 +9,48 @@
 nodejs-mobile。既然目标是只跑安卓、且后续不再频繁更新，**原生重写**是唯一能同时保住
 体验与后台能力的路径（双代码库的维护代价在这个前提下可以接受）。
 
+## 校园登录取凭证（推荐方式）
+
+不用再从微信复制链接粘贴 —— 应用内直接走**学校统一身份认证**，与「长大课表」App 是同一条路。
+
+### 为什么这条路走得通（已实测）
+
+```
+GET https://xshd.chd.edu.cn/teunk/index/login
+  → 302  Location: http://ids.chd.edu.cn/authserver/login?service=https%3A%2F%2Fxshd.chd.edu.cn%2Fteunk%2Findex%2Flogin
+```
+
+**活动系统本身就是一个注册过的统一认证（Apereo CAS）服务**，而且微信 UA 与 PC UA 都会跳统一认证，
+并不强制走微信。登录链路：
+
+1. WebView 打开 `/teunk/index/login` → 自动跳到统一身份认证平台
+2. 应用**自动填入学号**（记住上次的，密码绝不代填也不保存），用户输密码；如出现滑块则拖动
+3. CAS 带 ticket 回调 `/teunk/index/login`
+4. 该页面把 JWT 写入 `localStorage.token_info`
+   （活动系统前端 bundle 里确认：先读 `localStorage.token_info`，再兜底读 URL 的 `?token=`，
+   最后作为 `Authorization` 头发出 —— 与桌面版 `cdp_login.js` 扒的是同一个东西）
+5. 应用注入脚本取出 JWT → 写入配置 → 自动校验并拉取档案
+
+### 实现要点
+
+- **注入脚本会轮询约 9 秒**：`/teunk/index/login` 是 Vue SPA，Token 是在前端 JS 跑起来之后
+  才写进 localStorage 的，`onPageFinished` 那一刻往往还没有，固定延时一次容易漏。
+- **只对 `ids.chd.edu.cn` 放开明文 HTTP**：登录入口会 302 到 `http://ids.chd.edu.cn/...`
+  （随后才 301 升到 https），Android 9+ 默认禁明文，不放开会导致认证页加载失败。
+  这里用 `network_security_config.xml` 精确放行单个域名，**不用全局 `usesCleartextTraffic`**，
+  其余流量仍强制 HTTPS。
+- **不保存密码**：只记住学号，用于下次自动填写。多打一次密码的成本，
+  远小于把学校账号密码长期留在手机上的风险。
+
+> 登录入口与 CAS 跳转、以及活动系统前端读 Token 的代码路径，都是实测/读 bundle 确认的；
+> **完整的「输密码 → 回调 → 拿到 Token」闭环未在真机验证过**（我这边没有可用凭据，也不应该用别人的密码）。
+> 万一学校改了登录流程，备选的「粘贴微信链接」路径仍然可用。
+
 ## 与桌面版的功能对齐
 
 | 能力 | 状态 |
 | :--- | :--- |
-| Token 导入（粘贴 / 剪贴板 / 微信分享 intent） | 已实现 |
+| Token 导入（**校园统一认证登录** / 粘贴 / 剪贴板 / 微信分享 intent） | 已实现 |
 | 时钟对齐（多次采样取最小 RTT，运行期冻结偏移） | 已实现，语义逐条对齐 |
 | 活动大厅（本地持久缓存 / 搜索 / 四维筛选 / 分页） | 已实现 |
 | 学分认定分类（学术学分 vs 科创实践学分） | 已实现，判定顺序与桌面版一致 |

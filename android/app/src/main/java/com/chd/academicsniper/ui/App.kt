@@ -87,6 +87,21 @@ fun SniperRoot(vm: AppViewModel = viewModel()) {
             vm.loadActivities()
         }
 
+        // 校园登录成功后: 校验 Token 并强制刷新活动列表
+        LaunchedEffect(LoginBus.loginSignal) {
+            if (LoginBus.loginSignal > 0) {
+                vm.verifyToken()
+                vm.loadActivities(force = true)
+            }
+        }
+        // 校园登录失败提示
+        LaunchedEffect(LoginBus.lastError) {
+            LoginBus.lastError?.takeIf { it.isNotEmpty() }?.let {
+                vm.toast = it
+                LoginBus.clearError()
+            }
+        }
+
         // 一次性提示
         LaunchedEffect(vm.toast) {
             vm.toast?.let {

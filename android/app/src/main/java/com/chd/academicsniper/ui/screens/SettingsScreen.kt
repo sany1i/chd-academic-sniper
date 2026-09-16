@@ -62,13 +62,45 @@ fun SettingsScreen(vm: AppViewModel) {
         // ---------------- 登录凭证 ----------------
         SectionCard("🔑 登录凭证") {
             Text(
-                text = if (cfg.hasToken) "已绑定 Token（出于安全不回显，留空即保持不变）"
-                else "尚未绑定。在微信中打开学术活动页面，点右上角「复制链接」，再粘贴到这里。",
+                text = if (cfg.hasToken) "已绑定凭证（出于安全不回显，留空即保持不变）"
+                else "尚未登录。推荐直接用学校统一身份认证登录（学号 + 密码），登录后自动获取凭证。",
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
+
+            // 主路径: 校园统一认证登录(与"长大课表"同一条路)
+            Button(
+                onClick = { vm.startCampusLogin() },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (cfg.hasToken) "重新登录（校园统一认证）" else "校园登录（学号 + 密码）") }
+
+            Spacer(Modifier.height(6.dp))
+            if (cfg.lastLoginId.isNotEmpty()) {
+                Text(
+                    text = "上次登录学号：${cfg.lastLoginId}（登录页会自动填上，密码不保存）",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = "登录在应用内的学校官方页面上完成，本应用不接触也不保存你的密码。",
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "备选：粘贴微信链接",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(6.dp))
             OutlinedTextField(
                 value = tokenInput,
                 onValueChange = { tokenInput = it },
@@ -91,7 +123,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     modifier = Modifier.weight(1f)
                 ) { Text("从剪贴板导入", fontSize = 13.sp) }
 
-                Button(
+                OutlinedButton(
                     onClick = {
                         if (tokenInput.isBlank()) vm.verifyToken() else vm.importTokenFromText(tokenInput)
                     },
@@ -103,7 +135,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
             }
             Spacer(Modifier.height(6.dp))
-            OutlinedButton(onClick = { vm.logout() }) { Text("退出登录（清除本机 Token）", fontSize = 13.sp) }
+            OutlinedButton(onClick = { vm.logout() }) { Text("退出登录（清除本机凭证）", fontSize = 13.sp) }
         }
 
         // ---------------- 抢票参数 ----------------

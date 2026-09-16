@@ -87,6 +87,11 @@ fun HallScreen(vm: AppViewModel) {
     var detailOf by remember { mutableStateOf<Activity?>(null) }
 
     Column(Modifier.fillMaxSize()) {
+        // ---------------- 未登录引导横幅 ----------------
+        if (vm.profile == null) {
+            LoginBanner(onLogin = { vm.startCampusLogin() }, onPaste = { vm.toast = "可到【参数设置】粘贴微信链接" })
+        }
+
         // ---------------- 搜索与刷新 ----------------
         Row(
             modifier = Modifier
@@ -240,6 +245,38 @@ fun HallScreen(vm: AppViewModel) {
 
     detailOf?.let { act ->
         ActivityDetailDialog(activity = act, onDismiss = { detailOf = null })
+    }
+}
+
+@Composable
+private fun LoginBanner(onLogin: () -> Unit, onPaste: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(
+                text = "还没有登录",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "用学校统一身份认证登录（学号 + 密码），登录后自动获取凭证，" +
+                    "不需要再从微信复制链接。",
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onLogin) { Text("校园登录", fontSize = 13.sp) }
+                OutlinedButton(onClick = onPaste) { Text("改用粘贴链接", fontSize = 13.sp) }
+            }
+        }
     }
 }
 

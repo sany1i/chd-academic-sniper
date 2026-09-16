@@ -204,6 +204,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * 打开校园统一认证登录(WebView 里输学号+密码)。
+     * 登录成功后由 LoginBus 通知回来, 这里不需要等待结果。
+     */
+    fun startCampusLogin() {
+        val ctx = getApplication<Application>()
+        ctx.startActivity(
+            android.content.Intent(ctx, com.chd.academicsniper.TokenLoginActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
     fun logout() {
         container.auth.logout()
         profile = null
