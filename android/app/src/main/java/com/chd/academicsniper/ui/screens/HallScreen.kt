@@ -202,7 +202,11 @@ fun HallScreen(vm: AppViewModel) {
         //   五组合计约 500~600dp。之前它挂在列表上方的固定区域里, 超出部分会被**直接裁掉、
         //   且无法滑动**, 小屏用户就"看不到全部筛选按钮"。
         //   放进列表后: 一路下滑即可看全, 任何屏幕尺寸都不会被裁, 也不需要嵌套滚动。
-        Box(Modifier.fillMaxSize()) {
+        // ★ 必须用 weight(1f) 而不是 fillMaxSize():
+        //   Column 里 fillMaxSize() 会把剩余高度**全部吃掉**, 排在它后面的分页条只能拿到
+        //   0 高度 → 分页条实际不可见, 用户永远翻不到第 2 页, 表现就是"滑一会就滑不下去了,
+        //   明明后面还有活动"。weight(1f) 让分页条先按自身高度占位, 列表再吃剩下的空间。
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             if (vm.loading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()

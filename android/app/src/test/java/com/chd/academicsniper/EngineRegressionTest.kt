@@ -918,7 +918,10 @@ class EngineRegressionTest {
         assertTrue(
             "★空态也必须留在同一个滚动容器里 —— 否则「筛过头」之后就再也看不到筛选面板, 调不回来",
             src.contains("item(key = \"empty-state\"")
-        )
+        )        // ★ 列表区不能用 fillMaxSize(): Column 里它会把剩余高度全吃掉, 后面的分页条只能拿到
+        //   0 高度 → 翻不到第 2 页, 用户表现就是"滑一会就滑不下去了, 后面还有活动"。
+        assertTrue("★回归: 列表区必须用 weight(1f) 给分页条留位置", src.contains("Box(Modifier.weight(1f)"))
+        assertFalse("★回归: 列表区不得退回 fillMaxSize()", src.contains("Box(Modifier.fillMaxSize())"))
     }
 
     /**
