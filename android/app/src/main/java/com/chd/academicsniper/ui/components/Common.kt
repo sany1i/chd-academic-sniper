@@ -29,9 +29,8 @@ import com.chd.academicsniper.core.Activity
 import com.chd.academicsniper.core.Classification
 import com.chd.academicsniper.core.CreditKey
 import com.chd.academicsniper.core.CreditType
-import com.chd.academicsniper.core.isGrabEnded
-import com.chd.academicsniper.core.probedVotes
-import com.chd.academicsniper.core.votesCapacity
+import com.chd.academicsniper.core.VotesLabel
+import com.chd.academicsniper.core.VotesLabels
 
 /**
  * 小徽章: 学分归属 / 现场检票 / 内部编号 / 余票。
@@ -92,57 +91,62 @@ fun InspectBadge(needInspect: Boolean?, modifier: Modifier = Modifier) {
 }
 
 /**
- * 余票徽章 —— 按活动状态分支显示, 与桌面版 web/index.html 的徽章逻辑保持一致。
+ * 余票徽章 —— 「状态标签 + 余票/总票数字」，与桌面版 web/index.html 的余票徽章同构。
  *
- * 修正的问题: 之前这里只有一条"数值 <= 0 → 已抢光"的判断, 而历史活动的余票从未探测
- * (被当成 0), 于是**每一场已结束的活动都被显示成"已抢光"** —— 既误导又刺眼。
- * 现在:
- *   · 活动已结束 → "活动已结束"(灰), 不再谎报抢光
- *   · 抢票截止   → "抢票截止"(琥珀), 与"已结束"区分开
- *   · 确实探测到 0 → 才显示"已抢光"
- *   · 未探测      → 显示"配额 N", 明示这只是配额而不是实时余票
+ * 这个位置上已经改错过两次，两轮的教训都写在这里：
+ *   1. (v1.2.6 之前) 只有一条"数值 <= 0 → 已抢光"的判断，而历史活动的余票从未探测
+ *      (被当成 0)，于是**每一场已结束的活动都被显示成"已抢光"** —— 误导又刺眼；
+ *   2. (v1.0.3 之前) 改成分状态标签后**把数字整个丢掉了**，已结束的卡片上再也看不到
+ *      任何票数，而桌面版每个分支都是「标签 + N / M 张」。
+ *
+ * 现在的口径：标签照旧分状态，数字**始终显示**；未探测到的余票显示 `--`，
+ * 而不是桌面版那个被硬写成 0 的占位值（理由见 core/VotesLabel.kt 的注释）。
+ * 分支判定在 [VotesLabels.of] 里 —— 纯函数，单测把每个分支都钉死了。
  */
 @Composable
 fun VotesBadge(activity: Activity, modifier: Modifier = Modifier) {
-    val probed = activity.probedVotes
-    val cap = activity.votesCapacity
-    val quota = cap.takeIf { it > 0 }
+    val v = VotesLabels.of(activity)
 
-    val finished = activity.isFinished()
-    val grabEnded = activity.isGrabEnded()
-
-    val label: String
-    val fg: Color
-    val bg: Color
-
-    when {
-        finished -> {
-            label = "活动已结束"
-            fg = Color(0xFF94A3B8); bg = Color(0xFFF1F5F9)
-        }
-        grabEnded -> {
-            label = "抢票截止"
-            fg = Color(0xFFB45309); bg = Color(0x1FF59E0B)
-        }
-        probed != null && probed <= 0 -> {
-            label = "已抢光"
-            fg = Color(0xFF94A3B8); bg = Color(0xFFF1F5F9)
-        }
-        probed == null -> {
-            // 未探测: 只说配额, 不说余票
-            label = quota?.let { "配额 $it 张" } ?: "余票未探测"
-            fg = Color(0xFF64748B); bg = Color(0xFFF1F5F9)
-        }
-        probed <= 5 -> {
-            label = "紧张 · 余票 $probed" + (quota?.let { " / $it" } ?: "")
-            fg = Color(0xFFB45309); bg = Color(0x1FF59E0B)
-        }
-        else -> {
-            label = "余票 $probed" + (quota?.let { " / $it" } ?: "")
-            fg = Color(0xFF047857); bg = Color(0x1F10B981)
-        }
+    val (fg, bg, tagBg) = when (v.tone) {
+        VotesLabel.Tone.Muted -> Triple(Color(0xFF64748B), Color(0xFFF1F5F9), Color(0xFF94A3B8))
+        VotesLabel.Tone.Warn -> Triple(Color(0xFFB45309), Color(0x1FF59E0B), Color(0xFFF59E0B))
+        VotesLabel.Tone.Ok -> Triple(Color(0xFF047857), Color(0x1F10B981), Color(0xFF10B981))
+        VotesLabel.Tone.Neutral -> Triple(Color(0xFF475569), Color(0xFFF1F5F9), Color(0xFF94A3B8))
     }
-    Badge(text = label, fg = fg, bg = bg, modifier = modifier)
+
+    Row(
+        modifier = modifier
+            .background(bg, RoundedCornerShape(6.dp))
+            .border(1.dp, fg.copy(alpha = 0.22f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        // 状态标签: 实心小色块, 对应桌面版的 .badge-tag
+        Box(
+            modifier = Modifier
+                .background(tagBg, RoundedCornerShape(4.dp))
+                .padding(horizontal = 6.dp, vertical = 1.dp)
+        ) {
+            Text(
+                text = v.tag,
+                color = Color.White,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        // 数字: 余票 / 总票。刻意不设 maxLines —— 大字体下宁可折行也不截断数字
+        Text(
+            text = v.text,
+            color = fg,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
 }
 
 @Composable

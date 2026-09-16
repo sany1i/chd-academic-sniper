@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,11 +58,12 @@ import com.chd.academicsniper.core.Classification
 import com.chd.academicsniper.core.TimeUtil
 import com.chd.academicsniper.core.campusGroup
 import com.chd.academicsniper.core.credit
-import com.chd.academicsniper.core.displayVotes
 import com.chd.academicsniper.core.isGrabEnded
 import com.chd.academicsniper.core.isGrabWindowOpen
 import com.chd.academicsniper.core.isSoldOut
 import com.chd.academicsniper.core.isGrabNotStarted
+import com.chd.academicsniper.core.votesCapacity
+import com.chd.academicsniper.core.VotesLabels
 import com.chd.academicsniper.core.status
 import com.chd.academicsniper.ui.AppViewModel
 import com.chd.academicsniper.ui.adaptive.LocalWidthSizeClass
@@ -384,6 +386,7 @@ private fun PaginationBar(vm: AppViewModel) {
  * 适配要点: 卡片内部用 Column 自然堆叠, 不设固定高度;
  * 标题允许最多 2 行并省略 —— 中文讲座名普遍较长, 单行截断会丢失关键信息。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActivityCard(
     activity: Activity,
@@ -464,34 +467,40 @@ private fun ActivityCard(
             HorizontalDivider()
             Spacer(Modifier.height(8.dp))
 
-            // 底栏: 余票 + 操作按钮。窄屏时允许换行(卡片在单列布局下宽度充足, 但大字体下需要折行)
-            Row(
+            // 操作行: 右对齐。用 FlowRow 而不是 Row —— 窄屏 + 大字体下两个按钮会溢出,
+            // 折行总比把按钮压扁或把文字截断强。
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                VotesBadge(activity)
-                Spacer(Modifier.weight(1f))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AssistChip(
-                        onClick = onRefreshVotes,
-                        label = { Text("查余票", fontSize = 12.sp) }
-                    )
-                    ActionButton(
-                        activity = activity,
-                        queued = queued,
-                        allowTestQueue = allowTestQueue,
-                        onQueue = onQueue,
-                        onUnqueue = onUnqueue,
-                        onInstant = onInstant
-                    )
-                }
+                AssistChip(
+                    onClick = onRefreshVotes,
+                    label = { Text("🔄 查余票", fontSize = 12.sp) }
+                )
+                ActionButton(
+                    activity = activity,
+                    queued = queued,
+                    allowTestQueue = allowTestQueue,
+                    onQueue = onQueue,
+                    onUnqueue = onUnqueue,
+                    onInstant = onInstant
+                )
             }
 
-            TextButton(onClick = onDetail, modifier = Modifier.align(Alignment.End)) {
-                Text(" 专家与活动详情", fontSize = 12.sp)
+            // 详情行: 「专家与活动详情」按钮原本孤零零挂在右边, 左边一直空着 ——
+            // 正好把「余票 / 总票」放这儿(桌面版是把数字塞在底栏的余票徽章里,
+            // 手机底栏还要放两个按钮, 挤不下)。
+            // 用 SpaceBetween: 一行时徽章靠左、详情按钮靠右; 大字体折行时各占一行, 不溢出。
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                VotesBadge(activity)
+                TextButton(onClick = onDetail) {
+                    Text("📖 专家与活动详情", fontSize = 12.sp)
+                }
             }
         }
     }
@@ -580,6 +589,16 @@ private fun ActivityDetailDialog(activity: Activity, onDismiss: () -> Unit) {
                 InfoRow("地点", activity.address)
                 InfoRow("抢票时间", TimeUtil.formatRange(activity.ticketStart, activity.ticketEnd))
                 InfoRow("活动时间", TimeUtil.formatRange(activity.startTime, activity.endTime))
+                // 余票/总票: 与卡片上那个徽章同一套口径(都来自 VotesLabels 纯函数),
+                // 免得两处对同一场活动给出不一样的数字。
+                // 未探测过且通道仍未关闭时写"未探测"—— 不拿配额冒充余票。
+                val votes = VotesLabels.of(activity)
+                InfoRow(
+                    "余票",
+                    if (votes.numerator == VotesLabels.UNKNOWN) "未探测（点卡片上的「查余票」获取）"
+                    else "${votes.numerator} 张"
+                )
+                InfoRow("总票", activity.votesCapacity.takeIf { it > 0 }?.let { "$it 张" } ?: "未知")
                 InfoRow("咨询电话", activity.phone, mono = true)
                 InfoRow("录入信息", activity.createdUser?.let { u -> activity.createdTime?.let { t -> "$t · $u" } })
 

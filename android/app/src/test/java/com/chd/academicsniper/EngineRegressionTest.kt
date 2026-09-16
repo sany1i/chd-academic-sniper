@@ -13,6 +13,8 @@ import com.chd.academicsniper.core.SniperEngine
 import com.chd.academicsniper.core.SniperSettings
 import com.chd.academicsniper.core.TimeSynchronizer
 import com.chd.academicsniper.core.UserProfile
+import com.chd.academicsniper.core.VotesLabel
+import com.chd.academicsniper.core.VotesLabels
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -85,7 +87,10 @@ class EngineRegressionTest {
         ticketStartMs: Long,
         ticketEndMs: Long? = null,
         actStartMs: Long? = null,
-        actEndMs: Long? = null
+        actEndMs: Long? = null,
+        quota: Int? = null,
+        totalVotes: Int? = null,
+        probed: Int? = null
     ): Activity {
         val o = JSONObject()
         o.put("id", id)
@@ -94,6 +99,11 @@ class EngineRegressionTest {
         ticketEndMs?.let { o.put("academicTicketEndtime", fmt(it)) }
         actStartMs?.let { o.put("academicStarttime", fmt(it)) }
         actEndMs?.let { o.put("academicEndtime", fmt(it)) }
+        // 校方列表里的配额(academicVotes)与同步时的配额快照(totalVotes)
+        quota?.let { o.put("academicVotes", it) }
+        totalVotes?.let { o.put("totalVotes", it) }
+        // remainingVotes = 真实探测到的余票。不传 = 从未探测过(null, 不等于 0)
+        probed?.let { o.put("remainingVotes", it) }
         return Activity(o)
     }
 
@@ -667,6 +677,123 @@ class EngineRegressionTest {
             "★立即强发那条路径必须在闸门里(config.allowGrabAfterDeadline 不得被硬编码)",
             src.contains("grabWindowError(act)")
         )
+    }
+
+    // ---------------- 11. 余票展示: 标签 + 余票/总票数字(双端对齐) ----------------
+
+    /**
+     * ★ 这个位置上已经改错过两次:
+     *   1) 最初只有"数值 <= 0 → 已抢光", 而历史活动的余票从未探测(被当成 0),
+     *      于是每一场已结束的活动都谎报成"已抢光";
+     *   2) 改成分状态标签后, **把数字整个丢掉了** —— 已结束的卡片上再也看不到任何票数,
+     *      而桌面版每个分支都是「标签 + N / M 张」。
+     * 所以这里逐个分支钉死: **标签可以变, 数字必须始终在**。
+     */
+    @Test
+    fun votesLabelAlwaysCarriesNumbers() {
+        val now = System.currentTimeMillis()
+        val H = 3600_000L
+
+        // ① 已结束的历史活动; 余票从未探测(手机端不伪造 0, 桌面版才硬写 0)
+        val finished = VotesLabels.of(
+            act(
+                ticketStartMs = now - 5 * H, ticketEndMs = now - 4 * H,
+                actStartMs = now - 3 * H, actEndMs = now - H,
+                quota = 80, totalVotes = 80
+            ),
+            now = now
+        )
+        assertEquals("★回归: 已结束活动仍要有状态标签", "活动已结束", finished.tag)
+        assertEquals(
+            "★回归: 数字必须始终在 —— 与桌面版同形「0 / 总票 80 张」" +
+                "(桌面版对历史行把余票硬写成 0, 手机端对齐这个观感)",
+            "0 / 总票 80 张", finished.text
+        )
+        assertEquals("★哨兵值只跟「通道已关闭」的标签一起出现", "0", finished.numerator)
+        assertEquals(VotesLabel.Tone.Muted, finished.tone)
+
+        // ② 同一场活动, 用户点过「查余票」→ 换成真实数字, 但标签仍是"活动已结束"
+        //    (分支顺序: 通道已关闭的状态优先于票数, 否则会显示成"已抢光")
+        val finishedProbed = VotesLabels.of(
+            act(
+                ticketStartMs = now - 5 * H, ticketEndMs = now - 4 * H,
+                actStartMs = now - 3 * H, actEndMs = now - H,
+                quota = 80, totalVotes = 80, probed = 0
+            ),
+            now = now
+        )
+        assertEquals("★探测到 0 也不得改判成「已抢光」", "活动已结束", finishedProbed.tag)
+        assertEquals("0 / 总票 80 张", finishedProbed.text)
+
+        // ③ 抢票截止但活动尚未结束
+        val grabEnded = VotesLabels.of(
+            act(
+                ticketStartMs = now - 2 * H, ticketEndMs = now - H,
+                actStartMs = now + H, actEndMs = now + 3 * H,
+                quota = 50, probed = 7
+            ),
+            now = now
+        )
+        assertEquals("抢票截止", grabEnded.tag)
+        assertEquals("7 / 总票 50 张", grabEnded.text)
+        assertEquals(VotesLabel.Tone.Warn, grabEnded.tone)
+
+        // ③b 抢票截止且未探测 → 同样是哨兵值 0（通道关闭, 不是"已抢光"）
+        val grabEndedUnprobed = VotesLabels.of(
+            act(
+                ticketStartMs = now - 2 * H, ticketEndMs = now - H,
+                actStartMs = now + H, actEndMs = now + 3 * H,
+                quota = 50
+            ),
+            now = now
+        )
+        assertEquals("抢票截止", grabEndedUnprobed.tag)
+        assertEquals("0 / 总票 50 张", grabEndedUnprobed.text)
+
+        // ④ 正在抢票的窗口内: 余票 / 紧张 / 已抢光
+        fun open(probed: Int?) = VotesLabels.of(
+            act(
+                ticketStartMs = now - H, ticketEndMs = now + H,
+                actStartMs = now + 2 * H, actEndMs = now + 4 * H,
+                quota = 80, totalVotes = 80, probed = probed
+            ),
+            now = now
+        )
+        assertEquals("余票", open(12).tag)
+        assertEquals("12 / 总票 80 张", open(12).text)
+        assertEquals(VotesLabel.Tone.Ok, open(12).tone)
+
+        assertEquals("紧张", open(VotesLabels.URGENT_THRESHOLD).tag)
+        assertEquals("★紧张阈值与桌面版一致(<= 5 张): ${open(5).text}", "5 / 总票 80 张", open(5).text)
+
+        assertEquals("已抢光", open(0).tag)
+        assertEquals("0 / 总票 80 张", open(0).text)
+
+        // ⑤ 窗口内但没探测过 → 标签是"未探测", 数字必须是 -- 而不是 0
+        //    ★这是安全边界: 窗口内的活动用 0 顶替, 就回到了 v1.2.6 那个
+        //    "把没探测过的活动谎报成已抢光/无票" 的缺陷。
+        assertEquals("未探测", open(null).tag)
+        assertEquals("★窗口内未探测必须显示 -- , 不许拿 0 冒充", "-- / 总票 80 张", open(null).text)
+
+        // ⑥ 连配额都没有的极端情况: 不能崩, 也不能编数字
+        val noVotes = VotesLabels.of(act(ticketStartMs = now - H, ticketEndMs = now + H), now = now)
+        assertEquals("-- / 总票 --", noVotes.text)
+    }
+
+    /**
+     * 上面那个测试只覆盖了纯函数; 这里再确认徽章**真的把数字渲染出去了** ——
+     * 否则有人把 VotesBadge 退回"只画标签"的写法时, 纯函数测试仍然全绿。
+     */
+    @Test
+    fun votesBadgeRendersNumbersNotJustTag() {
+        val f = findUp("src/main/java/com/chd/academicsniper/ui/components/Common.kt")
+            ?: findUp("app/src/main/java/com/chd/academicsniper/ui/components/Common.kt")
+        assertNotNull("找不到 Common.kt, 该断言本身失效", f)
+        val src = f!!.readText()
+        val body = src.substringAfter("fun VotesBadge(", "").substringBefore("\n@Composable")
+
+        assertTrue("★VotesBadge 的分支判定必须来自纯函数 VotesLabels", body.contains("VotesLabels.of("))
+        assertTrue("★回归: VotesBadge 必须渲染数字(v.text), 不能只渲染标签", body.contains("v.text"))
     }
 
     /** 从测试工作目录(android/app)逐级向上找源码文件, 兼容在不同目录下执行 Gradle */
