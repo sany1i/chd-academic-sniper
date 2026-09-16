@@ -179,8 +179,13 @@ fun HallScreen(vm: AppViewModel) {
                 Text("筛选与分类", fontSize = 14.sp)
             }
             Spacer(Modifier.weight(1f))
+            // 分子是本地缓存里实际有多少行, 分母是校方接口声明的总数 —— 来源不同, 偶尔会差 1~2
+            // (同步期间列表被改动会错位)。没有筛选却对不上时, 直接写成"本地/校方声明",
+            // 免得看起来像是被筛掉了一场。
             Text(
-                text = "筛选后 ${vm.filtered.size} 场 / 全校 ${vm.totalCount} 场",
+                text = if (vm.filtered.size == vm.activities.size && vm.activities.size != vm.totalCount)
+                    "本地 ${vm.activities.size} / 校方声明 ${vm.totalCount} 场"
+                else "筛选后 ${vm.filtered.size} 场 / 全校 ${vm.totalCount} 场",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

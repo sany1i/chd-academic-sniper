@@ -368,12 +368,16 @@ class ActivityCache(
 
         try {
             var pageTotal = 0
+            var pagesNeeded = MAX_PAGES
             for (page in 1..MAX_PAGES) {
                 progress = SyncProgress(page, null, all.size)
                 val (rows, t) = fetchPage(page)
                 // 服务器声明了总数就能算出总页数, 供界面显示进度
-                if (t > 0) progress = SyncProgress(page, minOf(MAX_PAGES, (t + PAGE_SIZE - 1) / PAGE_SIZE), all.size)
-                if (t > 0) pageTotal = t
+                if (t > 0) {
+                    pageTotal = t
+                    pagesNeeded = (t + PAGE_SIZE - 1) / PAGE_SIZE
+                    progress = SyncProgress(page, minOf(MAX_PAGES, pagesNeeded), all.size)
+                }
                 if (rows.isEmpty()) break
                 if (pageTotal > 0) total = pageTotal
 
@@ -385,7 +389,15 @@ class ActivityCache(
                         all.add(row)
                     }
                 }
-                if (rows.size < PAGE_SIZE) break      // 最后一页
+                if (rows.size < PAGE_SIZE) {
+                    // 短页通常就是最后一页 —— 但**不能无条件当成结束**。
+                    // 同步要连拉 20 多页, 中途若校方列表被改动(比如刚发布一场新活动), 整列会向后
+                    // 错位: 有些行在两页里重复出现(被 seen 去重), 同时末尾的行被挤出我们请求的页范围。
+                    // 实测反馈: 界面显示"本地 456 / 校方声明 457 场", 就是这种错位丢了一行。
+                    // 所以只有在"已收齐声明总数"或"服务器没声明总数"时才收工;
+                    // 另留 2 页余量, 避免校方 total 长期虚高时把请求数拖到 MAX_PAGES(60 页)。
+                    if (pageTotal <= 0 || seen.size >= pageTotal || page >= pagesNeeded + 2) break
+                }
                 if (newIds == 0) break                 // 服务器重复返回同一批(分页异常), 防死循环
                 if (pageTotal > 0 && seen.size >= pageTotal) break
             }

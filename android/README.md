@@ -3,7 +3,7 @@
 > ## 📦 我要装到手机上，APK 在哪？
 >
 > ```
-> D:\Projects\Project_6\dist\android\CHD_Academic_Sniper_Android_v1.0.9_release.apk
+> D:\Projects\Project_6\dist\android\CHD_Academic_Sniper_Android_v1.1.0_release.apk
 > ```
 >
 > 用 `release` 那个（10.4MB）。传到手机点击安装即可（需在设置里允许「未知来源」）。
