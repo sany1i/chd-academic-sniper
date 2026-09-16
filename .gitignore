@@ -33,6 +33,24 @@ update_staging/
 update_backup/
 update.log
 
+# ---------- Android 构建产物 ----------
+# Android 版源码在 android/ 下, 但构建输出与本地工具链路径不该进仓库
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+android/captures/
+.kotlin/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# 内含本机 SDK 绝对路径, 每人不同, 必须排除
+# 注意: .gitignore 里的 "#" 只在行首才是注释 —— 写成 "路径  # 说明" 会让整行
+# 变成一条永不匹配的模式(这坑已经踩过一次, local.properties 因此被误提交)
+android/local.properties
+
 # ---------- 依赖与编辑器 ----------
 node_modules/
 npm-debug.log*

@@ -1,0 +1,122 @@
+# 学术活动抢票助手 · Android 版
+
+这是桌面版（`D:\Projects\Project_6` 根目录的 Node.js + Web 版本）的 **Android 原生 Kotlin 重写**。
+
+## 为什么是重写而不是"打包"
+
+桌面版是「Node HTTP 服务 + 网页」架构，其中运行时是 Windows 的 `node.exe`（92MB），
+安卓根本跑不了。所以只能换运行时；而 iOS 完全不支持 Node，安卓也只能靠维护停滞的
+nodejs-mobile。既然目标是只跑安卓、且后续不再频繁更新，**原生重写**是唯一能同时保住
+体验与后台能力的路径（双代码库的维护代价在这个前提下可以接受）。
+
+## 与桌面版的功能对齐
+
+| 能力 | 状态 |
+| :--- | :--- |
+| Token 导入（粘贴 / 剪贴板 / 微信分享 intent） | 已实现 |
+| 时钟对齐（多次采样取最小 RTT，运行期冻结偏移） | 已实现，语义逐条对齐 |
+| 活动大厅（本地持久缓存 / 搜索 / 四维筛选 / 分页） | 已实现 |
+| 学分认定分类（学术学分 vs 科创实践学分） | 已实现，判定顺序与桌面版一致 |
+| 校区归类（含"线上优先判定"与"本部即北院"修正） | 已实现 |
+| 抢票引擎（倒计时 / 自旋锁 / 重试预算 / 结果语义） | 已实现，12 项回归测试覆盖 |
+| 抢票窗口合规闸门（启动校验 + 每轮校验 + 服务端拦截） | 已实现 |
+| 挂机队列 / 立即抢票 / 查余票 | 已实现 |
+| 我的票夹（含 useState 如实释义） | 已实现 |
+| 学籍档案 + 五维统计 + 复制摘要 | 已实现 |
+| 前台服务保活 + 抢票时屏幕常亮 | 已实现（可开关） |
+| Webhook 推送 + 本地通知 | 已实现 |
+| 应用内自动更新 | **未实现**（桌面版该功能已按要求默认隐藏） |
+
+## 界面适配（重点）
+
+针对手机 / 横屏 / 平板 / 大字体 / 深色模式分别做了处理：
+
+- **断点**：`< 600dp` 底部导航 + 单列；`600~839dp` 侧边导航 + 双列；`>= 840dp` 侧边导航 + 三列
+- **宽度取自实际可用宽度**（`BoxWithConstraints`）而非屏幕宽度 —— 分屏/小窗/折叠屏才准
+- **中文长标签**：底部导航用短标签（"抢票"），侧边导航才用完整标签（"抢票控制台"），
+  避免窄屏 + 大字体下标签换行或截断
+- **筛选栏**用 `FlowRow` 自动折行：校区 7 项 + 状态 5 项 + 学分 3 项 + 时段 4 项，窄屏必然折行
+- **字号一律 sp**，不写死 dp 高度，跟随系统「字体大小/显示大小」缩放
+- **中文行高**在 Material3 默认基础上整体上调（约 1.5 倍字号），方块字不显拥挤
+- **横屏（高度 < 480dp）** 抢票控制台改为左右分栏，避免日志区被挤成一条缝
+- **平板限宽**：正文区最大宽度 720/960dp 并居中，不让单行文字长得无法阅读
+- **Edge-to-edge + insets**：内容画到状态栏/手势条之下，导航栏与顶栏各自避让，挖孔屏不被遮挡
+- **深色模式**：完整补齐（桌面版没有），并保留品牌蓝与学分语义色不被壁纸取色冲淡
+- 已内置 4 组 `@Preview`：手机竖屏 / 手机横屏 / 平板 / 1.8 倍大字体
+
+## 构建
+
+工具链（本机已有，无需下载 Android Studio）：
+
+| 组件 | 位置 |
+| :--- | :--- |
+| JDK 17.0.14 | `D:\Projects\Project_2\toolchain\jdk17` |
+| Android SDK（platform 34 / build-tools 34.0.0） | `D:\Projects\Project_2\toolchain\android-sdk` |
+| Gradle 8.9 | `D:\Projects\Project_2\toolchain\gradle-8.9` |
+
+```powershell
+$env:JAVA_HOME = 'D:\Projects\Project_2\toolchain\jdk17'
+& 'D:\Projects\Project_2\toolchain\gradle-8.9\bin\gradle.bat' -p 'D:\Projects\Project_6\android' assembleDebug
+# 跑回归测试
+& 'D:\Projects\Project_2\toolchain\gradle-8.9\bin\gradle.bat' -p 'D:\Projects\Project_6\android' testDebugUnitTest
+```
+
+产物：`android\app\build\outputs\apk\debug\app-debug.apk`
+
+安装：把 APK 传到手机，点击安装（需在设置里允许"未知来源"）。应用未上架任何商店 ——
+商店不接受此类自动化工具，只能侧载。
+
+## 技术选型
+
+- **Compose + Material3**：自适应布局能力最强（这正是本次的重点要求）
+- **Kotlin 2.0.21 + `org.jetbrains.kotlin.plugin.compose`**：Kotlin 2.0 起 Compose 编译器随 Kotlin 发布，
+  彻底免掉"Kotlin 版本 ↔ Compose 编译器版本对不上"的老问题
+- **零第三方运行时依赖**：网络用 `HttpURLConnection`，JSON 用平台内置 `org.json`，
+  与桌面版"零 npm 依赖"的取向一致，也少一整类版本兼容风险
+- **不用 DI 框架**：`AppContainer` 手工装配，单元测试可直接 new 出对象来跑
+- **抢票状态挂在 Application**：Activity 反复重建也不会打断倒计时（桌面版靠独立 Node 进程达到同样效果）
+- **不用 java.time**：minSdk 24 上需要 core library desugaring，而本项目只需解析与格式化，
+  `SimpleDateFormat` + `ThreadLocal` 足够
+
+## 已知限制（诚实说明）
+
+1. **后台保活不是免死金牌**。国产 ROM（小米/华为/OPPO/vivo）的省电策略仍可能清理后台。
+   最可靠的做法是**放票前后把应用保持在前台、屏幕常亮**；前台服务只是第二道保险。
+2. **校方时间字段只精确到秒**（`yyyy-M-d H:m:s`），无法表达毫秒级窗口。
+   这也正是引擎采用"约 5 秒重试预算"而不是单次精确开火的原因 —— 抖动会被预算吸收。
+3. **没有自动更新**。商店不接受，只能手动安装新 APK。
+4. `退票` 接口已移植到网络层但**未接入界面** —— 避免误触发出会真实改变报名状态的操作。
+5. 未在真机上验证过。已完成的验证是：编译通过、12 项回归测试通过、APK 结构校验通过。
+   真机需重点验证：4G/5G 下校方接口可达性与那个硬编码微信 UA 是否被区别对待。
+
+## 目录结构
+
+```
+android/app/src/main/java/com/chd/academicsniper/
+├── SniperApp.kt              Application, 持有全局容器
+├── SniperService.kt          挂机前台服务(保活 + 常驻通知)
+├── MainActivity.kt           edge-to-edge + 通知权限 + 微信分享导入 Token
+├── core/                     业务核心(与桌面版 src/ 一一对应)
+│   ├── ChdApi.kt             网络层(含 ActivityApi 接口, 便于单测桩化)
+│   ├── Models.kt             Activity / UserProfile(JSONObject 包装)
+│   ├── ConfigStore.kt        配置(对应 config.json)
+│   ├── AuthManager.kt        身份校验(对应 auth.js)
+│   ├── TimeSynchronizer.kt   时钟对齐(对应 timeSync.js)
+│   ├── SniperEngine.kt       抢票引擎(对应 sniper.js)
+│   ├── SniperCoordinator.kt  任务表 + 合规闸门(对应 webServer 的 snipe 路由)
+│   ├── ActivityCache.kt      活动缓存(对应 activityCache.js)
+│   ├── RegistrationService.kt 票夹与检票(对应 my-tickets / ticket-status)
+│   ├── Classification.kt     学分/校区/时段/状态(纯函数, 便于单测)
+│   ├── ActivityExt.kt        Activity → 分类的桥接
+│   ├── TimeUtil.kt           时间解析与格式化
+│   └── Notifier.kt           通知 + Webhook(对应 notifier.js)
+── ui/
+    ├── App.kt                自适应导航壳(底部栏/侧边栏切换)
+    ├── AppViewModel.kt       界面状态中枢
+    ├── adaptive/WindowSize.kt 断点、限宽、insets 工具
+    ├── theme/                主题(浅色/深色/中文行高)
+    ├── components/Common.kt  徽章、筛选芯片、信息行
+    └── screens/              五个页面
+android/app/src/test/java/com/chd/academicsniper/
+└── EngineRegressionTest.kt   桌面版 41 项断言的 Kotlin 移植(12 个测试方法)
+```

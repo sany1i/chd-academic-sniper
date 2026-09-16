@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  自适应图标前景: 一张票券 + 对勾, 寓意"抢到票"。
+  内容控制在中心 72x72 安全区内(即 18..90), 保证被任何形状的启动器遮罩裁切后仍完整。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 票券主体 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M28,38 h52 a8,8 0 0 1 8,8 v16 a8,8 0 0 1 -8,8 h-52 a8,8 0 0 1 -8,-8 v-16 a8,8 0 0 1 8,-8 z" />
+
+    <!-- 右侧撕票虚线(用两段短划代替, vector 不支持 dash array) -->
+    <path
+        android:pathData="M66,45 v5"
+        android:strokeColor="#1D4ED8"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M66,55 v5"
+        android:strokeColor="#1D4ED8"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round" />
+
+    <!-- 左侧对勾 -->
+    <path
+        android:pathData="M32,54 l6,6 l12,-14"
+        android:strokeColor="#1D4ED8"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

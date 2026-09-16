@@ -1,0 +1,185 @@
+package com.chd.academicsniper.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.EventNote
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.chd.academicsniper.ui.adaptive.LocalWidthSizeClass
+import com.chd.academicsniper.ui.adaptive.ProvideAdaptiveScaffolding
+import com.chd.academicsniper.ui.adaptive.WidthSizeClass
+import com.chd.academicsniper.ui.adaptive.contentMaxWidthFor
+import com.chd.academicsniper.ui.adaptive.railInsets
+import com.chd.academicsniper.ui.adaptive.topBarInsets
+import com.chd.academicsniper.ui.screens.HallScreen
+import com.chd.academicsniper.ui.screens.ProfileScreen
+import com.chd.academicsniper.ui.screens.SettingsScreen
+import com.chd.academicsniper.ui.screens.SniperScreen
+import com.chd.academicsniper.ui.screens.TicketsScreen
+import kotlinx.coroutines.delay
+
+/**
+ * 五个导航目的地。
+ *
+ * 同时提供长/短两个标签: 底部导航栏每格只有约 70dp 宽,
+ * "抢票控制台"这种长标签在窄屏 + 大字体下必然被截断或换行,
+ * 因此紧凑宽度用短标签, 侧边导航栏才用完整标签。
+ */
+enum class Destination(
+    val label: String,
+    val compactLabel: String,
+    val icon: ImageVector
+) {
+    Hall("活动大厅", "大厅", Icons.Filled.EventNote),
+    Sniper("抢票控制台", "抢票", Icons.Filled.MyLocation),
+    Tickets("我的票夹", "票夹", Icons.Filled.ConfirmationNumber),
+    Profile("学籍档案", "档案", Icons.Filled.Person),
+    Settings("参数设置", "设置", Icons.Filled.Settings)
+}
+
+@Composable
+fun SniperRoot(vm: AppViewModel = viewModel()) {
+    ProvideAdaptiveScaffolding {
+        var current by rememberSaveable { mutableStateOf(Destination.Hall) }
+        val widthClass = LocalWidthSizeClass.current
+        val snackbarHostState = remember { SnackbarHostState() }
+
+        // 启动时拉活动与校准时钟(校准失败也不阻塞界面)
+        LaunchedEffect(Unit) {
+            // 从微信"分享"进来的活动链接 → 自动提取 Token 并绑定
+            com.chd.academicsniper.MainActivity.pendingSharedToken?.let { jwt ->
+                com.chd.academicsniper.MainActivity.consumeSharedToken()
+                vm.importTokenFromText(jwt)
+            }
+            vm.syncTime()
+            vm.loadActivities()
+        }
+
+        // 一次性提示
+        LaunchedEffect(vm.toast) {
+            vm.toast?.let {
+                snackbarHostState.showSnackbar(it)
+                vm.toast = null
+            }
+        }
+
+        // 抢票控制台可见时高频刷新倒计时; 其它页签无需空转
+        LaunchedEffect(current) {
+            while (current == Destination.Sniper) {
+                vm.tick()
+                delay(300)
+            }
+        }
+
+        // 倒计时期间保持屏幕常亮(仅本应用在前台时生效), 离开界面自动释放
+        val view = LocalView.current
+        val hasRunning = vm.tasks.isNotEmpty()
+        DisposableEffect(hasRunning, vm.config.keepScreenOnWhileSniping) {
+            view.keepScreenOn = hasRunning && vm.config.keepScreenOnWhileSniping
+            onDispose { view.keepScreenOn = false }
+        }
+
+        when (widthClass) {
+            // 窄屏: 底部导航
+            WidthSizeClass.Compact -> Scaffold(
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                bottomBar = {
+                    NavigationBar {
+                        Destination.entries.forEach { dest ->
+                            NavigationBarItem(
+                                selected = current == dest,
+                                onClick = { current = dest },
+                                icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                label = { Text(dest.compactLabel) },
+                                alwaysShowLabel = true
+                            )
+                        }
+                    }
+                }
+            ) { inner ->
+                DestinationContent(current, vm, inner, widthClass)
+            }
+
+            // 中等/宽屏: 侧边导航栏 + 内容限宽居中, 避免平板上单行过长
+            WidthSizeClass.Medium, WidthSizeClass.Expanded -> Scaffold(
+                snackbarHost = { SnackbarHost(snackbarHostState) }
+            ) { inner ->
+                Row(Modifier.fillMaxSize().padding(inner)) {
+                    NavigationRail(modifier = Modifier.railInsets()) {
+                        Destination.entries.forEach { dest ->
+                            NavigationRailItem(
+                                selected = current == dest,
+                                onClick = { current = dest },
+                                icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                label = { Text(dest.compactLabel) },
+                                alwaysShowLabel = true
+                            )
+                        }
+                    }
+                    DestinationContent(current, vm, PaddingValues(0.dp), widthClass)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DestinationContent(
+    dest: Destination,
+    vm: AppViewModel,
+    inner: PaddingValues,
+    widthClass: WidthSizeClass
+) {
+    val maxWidth: Dp = contentMaxWidthFor(widthClass)
+    Box(Modifier.fillMaxSize().padding(inner)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (maxWidth != Dp.Unspecified) Modifier.widthIn(max = maxWidth)
+                    else Modifier
+                )
+                .align(Alignment.TopCenter)
+        ) {
+            when (dest) {
+                Destination.Hall -> HallScreen(vm)
+                Destination.Sniper -> SniperScreen(vm)
+                Destination.Tickets -> TicketsScreen(vm)
+                Destination.Profile -> ProfileScreen(vm)
+                Destination.Settings -> SettingsScreen(vm)
+            }
+        }
+    }
+}

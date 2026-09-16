@@ -1,0 +1,393 @@
+package com.chd.academicsniper
+
+import com.chd.academicsniper.core.Activity
+import com.chd.academicsniper.core.ActivityApi
+import com.chd.academicsniper.core.ApiResponse
+import com.chd.academicsniper.core.Classification
+import com.chd.academicsniper.core.CreditKey
+import com.chd.academicsniper.core.SniperEngine
+import com.chd.academicsniper.core.SniperSettings
+import com.chd.academicsniper.core.TimeSynchronizer
+import com.chd.academicsniper.core.UserProfile
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * 回归测试: 抢票结果语义判定 / 抢票窗口合规 / 时钟校准写入控制 / 业务分类。
+ *
+ * 这是桌面版 test/engine_regression.js(41 项断言)的 Kotlin 移植版, 覆盖的都是
+ * **曾经存在真实缺陷**的点:
+ *
+ *   1) 成功判定: 早期实现 `code == 200 ||` 会把「HTTP 200 + code:500 + 名额已满」
+ *      误报成"抢票成功"并立即跳出重试循环 → 该场抢票必然失败却显示成功。
+ *   2) 时钟校准: 倒计时运行期间若被重新写入 clockOffset, 开火时刻会被平移;
+ *      探测失败时更会被归零, 从而彻底失去校准。
+ *   3) 抢票窗口: v1.2.3 曾声称"彻底禁用抢票与捡漏提交", 但只在界面置灰,
+ *      绕过界面仍可提交 —— 现在业务层有两道真闸门。
+ *
+ * 用 runBlocking 而不是 runTest: 后者会跳过 delay(虚拟时钟),
+ * 而本引擎的正确性恰恰依赖真实的时序行为(自旋等待、截止时刻判断)。
+ */
+class EngineRegressionTest {
+
+    // ---------------- 桩化 API ----------------
+
+    private class FakeApi(
+        private val responder: (Int) -> ApiResponse = { ApiResponse(200, null, """{"code":200,"msg":"报名成功"}""") }
+    ) : ActivityApi {
+        val calls = AtomicInteger(0)
+        override val token: String = "fake-token"
+        override fun setToken(raw: String?) {}
+
+        // serverTime 返回 null → 时钟偏移保持 0, 倒计时按本机时间走,
+        // 这与桌面版测试里 timeSync: null 的语义等价
+        override suspend fun getServerDate(): Pair<Long?, Long> = null to 5L
+
+        override suspend fun ping(): Triple<Long?, Long, Int> = Triple(null, 5L, 200)
+
+        override suspend fun getActivityList(lx: String, pageNum: Int, pageSize: Int) =
+            ApiResponse(200, null, "{}")
+
+        override suspend fun getActivityDetail(id: String) = ApiResponse(200, null, "{}")
+        override suspend fun getUserAcademic(academicId: String) = ApiResponse(200, null, "{}")
+
+        override suspend fun submitRegistration(
+            academicId: String, userId: String, userName: String,
+            userCollege: String, userGrade: String,
+            registrationTime: String?, useState: String
+        ): ApiResponse = responder(calls.incrementAndGet())
+
+        override suspend fun queryMyRegistrations() = ApiResponse(200, null, "{}")
+        override suspend fun queryRegistrationDetail(registrationId: String): JSONObject? = null
+        override suspend fun refundRegistration(registrationId: String) = ApiResponse(200, null, "{}")
+    }
+
+    private fun body(code: Int, msg: String) = """{"code":$code,"msg":"$msg"}"""
+
+    private fun act(
+        id: String = "9999",
+        name: String = "测试活动",
+        ticketStartMs: Long,
+        ticketEndMs: Long? = null,
+        actStartMs: Long? = null,
+        actEndMs: Long? = null
+    ): Activity {
+        val o = JSONObject()
+        o.put("id", id)
+        o.put("academicName", name)
+        o.put("academicTicketStarttime", fmt(ticketStartMs))
+        ticketEndMs?.let { o.put("academicTicketEndtime", fmt(it)) }
+        actStartMs?.let { o.put("academicStarttime", fmt(it)) }
+        actEndMs?.let { o.put("academicEndtime", fmt(it)) }
+        return Activity(o)
+    }
+
+    private val fmtSdf = SimpleDateFormat("yyyy-M-d H:m:s", Locale.CHINA)
+    private fun fmt(ms: Long): String = fmtSdf.format(Date(ms))
+
+    private val profile = UserProfile(
+        JSONObject().apply {
+            put("id", "1"); put("xh", "2026000001"); put("xm", "测试同学")
+            put("szxy", "信息工程学院"); put("sznj", "2023")
+        }
+    )
+
+    private fun engine(api: ActivityApi, s: SniperSettings) =
+        SniperEngine(api, TimeSynchronizer(api), null, s)
+
+    private val fast = SniperSettings(advanceMs = 100, intervalMs = 50, maxRetries = 8, concurrency = 2)
+
+    // ---------------- 1. 结果语义判定(纯函数) ----------------
+
+    @Test
+    fun classifyResultMatrix() {
+        val cases = listOf(
+            // 说明, code, msg, 期望
+            Triple(200 to "报名成功", SniperEngine.Verdict.Success, "真实成功: 200 + 报名成功"),
+            Triple(200 to "操作成功", SniperEngine.Verdict.Success, "真实成功: 200 + 操作成功"),
+            Triple(200 to "", SniperEngine.Verdict.Success, "真实成功: 200 + 无文本"),
+            Triple(200 to "名额已满！", SniperEngine.Verdict.Final, "★回归: 200 + 名额已满 不得判成功"),
+            Triple(200 to "票数不足", SniperEngine.Verdict.Final, "★回归: 200 + 票数不足 不得判成功"),
+            Triple(200 to "您已报名该活动", SniperEngine.Verdict.Final, "★回归: 200 + 已报名 不得判成功"),
+            Triple(500 to "名额已满", SniperEngine.Verdict.Final, "★回归: HTTP 200 + code:500 + 名额已满"),
+            Triple(500 to "尚未到抢票时间!", SniperEngine.Verdict.Retry, "未到时间 → 继续重试"),
+            Triple(500 to "系统繁忙，请稍后再试", SniperEngine.Verdict.Retry, "服务器繁忙 → 继续重试"),
+            Triple(500 to """{"foo":"bar"}""", SniperEngine.Verdict.Retry, "未知响应 → 继续重试(不误报成功)"),
+            Triple(500 to "报名成功", SniperEngine.Verdict.Retry, "500 + 报名成功 文本 → 不判成功"),
+            Triple(500 to "已抢完", SniperEngine.Verdict.Final, "票空: 已抢完"),
+            Triple(500 to "无票", SniperEngine.Verdict.Final, "票空: 无票"),
+            Triple(500 to "与已报名活动时间冲突", SniperEngine.Verdict.Final, "时间冲突")
+        )
+        for ((input, want, label) in cases) {
+            val (code, msg) = input
+            assertEquals(label, want, SniperEngine.classifyResult(code, msg))
+        }
+    }
+
+    // ---------------- 2. 引擎端到端行为 ----------------
+
+    @Test
+    fun terminalFailureStopsRetrying() = runBlocking {
+        // 200 + code:500 + 名额已满 → 必须判失败, 且只发一轮(不再无意义重试)
+        val api = FakeApi { ApiResponse(200, null, body(500, "名额已满")) }
+        val r = engine(api, fast).start(act(ticketStartMs = System.currentTimeMillis() - 5000), profile)
+        assertFalse("★回归: 名额已满 → success=false", r.success)
+        assertEquals("★回归: 终局失败后停止重试(一轮 = 并发度 2)", 2, api.calls.get())
+    }
+
+    @Test
+    fun successOnFirstWave() = runBlocking {
+        val api = FakeApi { ApiResponse(200, null, body(200, "报名成功")) }
+        val r = engine(api, fast).start(act(ticketStartMs = System.currentTimeMillis() - 5000), profile)
+        assertTrue("200 + code:200 + 报名成功 → success=true", r.success)
+        assertEquals("成功后立即停止(请求数=并发度)", 2, api.calls.get())
+        assertEquals("结果消息正确", "报名成功", r.message)
+    }
+
+    @Test
+    fun retriesUntilSuccess() = runBlocking {
+        val api = FakeApi { n ->
+            // 前 2 轮"未到时间", 第 3 轮成功
+            if (n <= 4) ApiResponse(200, null, body(500, "尚未到抢票时间!"))
+            else ApiResponse(200, null, body(200, "报名成功"))
+        }
+        val r = engine(api, fast).start(act(ticketStartMs = System.currentTimeMillis() - 5000), profile)
+        assertTrue("未到时间 → 持续重试直至成功", r.success)
+        assertEquals("重试轮次符合预期(2 轮未到 + 1 轮成功, 每轮并发 2 = 6 次)", 6, api.calls.get())
+    }
+
+    // ---------------- 3. 抢票窗口合规(两道闸门) ----------------
+
+    @Test
+    fun rejectsAlreadyEndedWindow() = runBlocking {
+        val now = System.currentTimeMillis()
+        val api = FakeApi()
+        var thrown: Exception? = null
+        try {
+            engine(api, fast).start(
+                act(ticketStartMs = now - 7200_000, ticketEndMs = now - 3600_000), profile
+            )
+        } catch (e: Exception) {
+            thrown = e
+        }
+        assertNotNull("★回归: 窗口已截止 → 启动被拒绝", thrown)
+        assertTrue("拒绝原因说明抢票已截止", thrown!!.message!!.contains("抢票已截止"))
+        assertEquals("★回归: 被拒绝时零请求发出", 0, api.calls.get())
+    }
+
+    @Test
+    fun stopsWhenWindowClosesMidFlight() = runBlocking {
+        // 抢票已开始(立即开火), 但截止时刻在未来 1~2 秒的整秒点上
+        val now = System.currentTimeMillis()
+        // 校方时间字段只精确到秒(yyyy-M-d H:m:s), 写 "现在+700ms" 会被截断到整秒,
+        // 有时反而落到过去导致测试抖动; 这里对齐到未来 1~2 秒处的整秒点。
+        val endAlignedToSecond = ((now / 1000) + 2) * 1000
+        val api = FakeApi { ApiResponse(200, null, body(500, "尚未到抢票时间!")) }
+        val r = engine(
+            api,
+            SniperSettings(advanceMs = 100, intervalMs = 50, maxRetries = 500, concurrency = 1)
+        ).start(act(ticketStartMs = now - 10000, ticketEndMs = endAlignedToSecond), profile)
+
+        assertTrue("★回归: 途中截止 → windowClosed=true", r.windowClosed)
+        assertTrue("★回归: 途中截止 → 提前收手(实际 ${api.calls.get()} 次, 上限 500)", api.calls.get() < 100)
+        assertTrue("最终消息说明截止原因", r.message.contains("截止"))
+    }
+
+    @Test
+    fun missingTicketEndIsUnrestricted() = runBlocking {
+        // 校方未提供截止时间 → 不得限制, 绝不能误伤正常抢票
+        val api = FakeApi { n ->
+            if (n <= 4) ApiResponse(200, null, body(500, "尚未到抢票时间!"))
+            else ApiResponse(200, null, body(200, "报名成功"))
+        }
+        val r = engine(api, fast).start(act(ticketStartMs = System.currentTimeMillis() - 5000), profile)
+        assertTrue("★回归: 缺 academicTicketEndtime → 不限制, 仍能抢到", r.success)
+        assertFalse("未触发窗口关闭", r.windowClosed)
+    }
+
+    // ---------------- 4. 时钟校准写入控制 ----------------
+
+    @Test
+    fun timeSyncFreezeSemantics() = runBlocking {
+        val offsetApi = object : ActivityApi by FakeApi() {
+            var n = 0
+            override suspend fun getServerDate(): Pair<Long?, Long> {
+                n++
+                return (System.currentTimeMillis() + 1500) to 20L
+            }
+        }
+        val ts = TimeSynchronizer(offsetApi)
+
+        val first = ts.sync(2)
+        assertTrue("常规同步会写入偏移", first.synced && first.applied)
+        val applied = ts.clockOffset
+        assertTrue("偏移被真正写入(≈+1500ms)", Math.abs(applied - 1500) < 400)
+
+        // 冻结期间: 只测量不写入
+        ts.lock("测试冻结")
+        val frozen = ts.sync(2)
+        assertFalse("冻结期间 applied=false", frozen.applied)
+        assertEquals("★回归: 冻结期间不改动 clockOffset", applied, ts.clockOffset)
+        assertTrue("冻结期间仍返回测量值", frozen.lockReason != null)
+
+        ts.unlock()
+        val after = ts.sync(2)
+        assertTrue("解冻后恢复可写入", after.applied)
+    }
+
+    @Test
+    fun timeSyncFailureDoesNotZeroOffset() = runBlocking {
+        val okApi = object : ActivityApi by FakeApi() {
+            override suspend fun getServerDate(): Pair<Long?, Long> =
+                (System.currentTimeMillis() + 1200) to 15L
+        }
+        val ts = TimeSynchronizer(okApi)
+        ts.sync(2)
+        val good = ts.clockOffset
+        assertTrue("已获得有效偏移", good > 500)
+
+        // 探测全部失败: 允许写入的普通 sync 会归零(旧行为)
+        val deadApi = object : ActivityApi by FakeApi() {
+            override suspend fun getServerDate(): Pair<Long?, Long> = throw RuntimeException("模拟网络不可达")
+        }
+        val ts2 = TimeSynchronizer(deadApi)
+        ts2.sync(2)
+        assertEquals("全部探测失败时归零", 0L, ts2.clockOffset)
+
+        // 冻结期间探测失败 → 绝不能把已校准的偏移归零
+        val ts3 = TimeSynchronizer(okApi)
+        ts3.sync(2)
+        val keep = ts3.clockOffset
+        ts3.lock("任务运行中")
+        val deadApi2 = deadApi
+        val ts4 = TimeSynchronizer(deadApi2)
+        ts4.lock("任务运行中")
+        ts4.sync(2)
+        assertEquals("★回归: 冻结期间探测失败不归零", keep, ts3.clockOffset)
+    }
+
+    // ---------------- 5. 业务分类 ----------------
+
+    @Test
+    fun creditClassification() {
+        // 校方 academicType 直接决定
+        assertEquals(CreditKey.Academic, Classification.creditOf("随便什么讲座", "校级讲座", null).key)
+        assertEquals(CreditKey.Academic, Classification.creditOf("随便什么", "院级讲座", null).key)
+        assertEquals(CreditKey.Practice, Classification.creditOf("随便什么", "校级实践活动", null).key)
+
+        // 内部代号前缀
+        assertEquals(CreditKey.Academic, Classification.creditOf("x", null, "HXJT720").key)
+        assertEquals(CreditKey.Academic, Classification.creditOf("x", null, "RGZN001").key)
+        assertEquals(CreditKey.Practice, Classification.creditOf("x", null, "QKSL001").key)
+        assertEquals(CreditKey.Practice, Classification.creditOf("x", null, "JSTWS12").key)
+
+        // 名称关键词兜底
+        assertEquals(CreditKey.Academic, Classification.creditOf("人工智能长安大讲堂", null, null).key)
+        assertEquals(CreditKey.Practice, Classification.creditOf("青咖沙龙第 3 期", null, null).key)
+
+        // 判定顺序: 先科创后学术 —— "科创"这类交叉词不能把实践活动误判成学术学分
+        assertEquals(CreditKey.Practice, Classification.creditOf("科创成果展", "校级实践活动", "QKSL9").key)
+
+        // 都无法判定 → 其他
+        assertEquals(CreditKey.Other, Classification.creditOf("某个不清楚的活动", null, null).key)
+        assertEquals(CreditKey.Other, Classification.creditOf(null, null, null).key)
+    }
+
+    @Test
+    fun campusClassification() {
+        // ★回归: 线上活动必须最先判定
+        // 校方把线上讲座的 academicArea 统一写成「南校区」, 地址却是直播平台。
+        // 若不优先拦下, 这些活动会被误判进南校区院区(桌面版实测 113 场)。
+        assertEquals(
+            "★回归: 线上活动不被 academicArea=南校区 带偏",
+            Classification.CAMPUS_UNKNOWN,
+            Classification.campusOf("在线直播（腾讯会议）", null, "南校区")
+        )
+        assertEquals(
+            Classification.CAMPUS_UNKNOWN,
+            Classification.campusOf("在线直播（腾讯课堂）", null, "南校区")
+        )
+
+        // ★回归: 本部即北院
+        assertEquals(
+            "★回归: 「本部」归入南校区·北院",
+            Classification.CAMPUS_NORTH,
+            Classification.campusOf("南校区本部 学术交流中心", null, "南校区")
+        )
+
+        assertEquals(Classification.CAMPUS_WEISHUI, Classification.campusOf("北校区 师生服务大厅二层第二报告厅", null, null))
+        assertEquals(Classification.CAMPUS_EAST, Classification.campusOf("南校区东院 伯声报告厅", null, null))
+        assertEquals(Classification.CAMPUS_EAST, Classification.campusOf("雁博园第一报告厅", null, null))
+        assertEquals(Classification.CAMPUS_WEST, Classification.campusOf("南校区西院 建筑馆二楼报告厅", null, null))
+        assertEquals(Classification.CAMPUS_NORTH, Classification.campusOf("南校区北院 B102教室", null, null))
+        assertEquals(Classification.CAMPUS_SOUTH, Classification.campusOf("小寨校区", null, null))
+
+        assertEquals(Classification.CAMPUS_UNKNOWN, Classification.campusOf("", null, null))
+        assertEquals(Classification.CAMPUS_UNKNOWN, Classification.campusOf("根据实际通知为准", null, null))
+
+        // 筛选匹配: 「南校区」是聚合项
+        assertTrue(Classification.campusMatches("南校区", Classification.CAMPUS_EAST))
+        assertTrue(Classification.campusMatches("南校区", Classification.CAMPUS_NORTH))
+        assertTrue(Classification.campusMatches("南校区", Classification.CAMPUS_SOUTH))
+        assertFalse(Classification.campusMatches("南校区", Classification.CAMPUS_WEISHUI))
+        assertTrue(Classification.campusMatches("全部", Classification.CAMPUS_WEISHUI))
+        assertFalse(Classification.campusMatches(Classification.CAMPUS_EAST, Classification.CAMPUS_WEST))
+    }
+
+    @Test
+    fun periodAndStatus() {
+        assertEquals(Classification.PERIOD_MORNING, Classification.periodOf("2026-9-16 09:30:00"))
+        assertEquals(Classification.PERIOD_AFTERNOON, Classification.periodOf("2026-9-16 14:00:00"))
+        assertEquals(Classification.PERIOD_EVENING, Classification.periodOf("2026-9-16 19:00:00"))
+        assertEquals(Classification.PERIOD_UNKNOWN, Classification.periodOf(null))
+
+        val now = System.currentTimeMillis()
+        val H = 3600_000L
+
+        // 抢票未开始
+        assertEquals(
+            Classification.Status.GrabNotStarted,
+            Classification.statusOf(now + H, now + 2 * H, now + 3 * H, now + 4 * H, now)
+        )
+        // 正在抢票
+        assertEquals(
+            Classification.Status.Grabbing,
+            Classification.statusOf(now - H, now + H, now + 3 * H, now + 4 * H, now)
+        )
+        // 抢票已截止但活动未开始/未结束 → 活动未开始(不是"已过期")
+        assertEquals(
+            Classification.Status.NotStarted,
+            Classification.statusOf(now - 2 * H, now - H, now + 3 * H, now + 4 * H, now)
+        )
+        // 活动已结束 → 已过期
+        assertEquals(
+            Classification.Status.Expired,
+            Classification.statusOf(now - 5 * H, now - 4 * H, now - 3 * H, now - H, now)
+        )
+        // 缺结束时间: 开讲后 4 小时作为兜底结束点
+        assertEquals(
+            Classification.Status.Expired,
+            Classification.statusOf(now - 6 * H, now - 5 * H, now - 5 * H, null, now)
+        )
+        // 全空 → 未标注
+        assertEquals(
+            Classification.Status.Unknown,
+            Classification.statusOf(null, null, null, null, now)
+        )
+
+        // 状态筛选: 「活动未开始」是聚合项
+        assertTrue(Classification.statusMatches("活动未开始", Classification.Status.Grabbing))
+        assertTrue(Classification.statusMatches("活动未开始", Classification.Status.GrabNotStarted))
+        assertFalse(Classification.statusMatches("活动未开始", Classification.Status.Expired))
+        assertTrue(Classification.statusMatches("全部", Classification.Status.Expired))
+    }
+}

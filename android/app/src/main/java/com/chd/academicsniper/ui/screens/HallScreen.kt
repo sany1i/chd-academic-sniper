@@ -1,0 +1,518 @@
+package com.chd.academicsniper.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.chd.academicsniper.core.Activity
+import com.chd.academicsniper.core.Classification
+import com.chd.academicsniper.core.TimeUtil
+import com.chd.academicsniper.core.campusGroup
+import com.chd.academicsniper.core.credit
+import com.chd.academicsniper.core.displayVotes
+import com.chd.academicsniper.core.isGrabEnded
+import com.chd.academicsniper.core.isGrabNotStarted
+import com.chd.academicsniper.core.status
+import com.chd.academicsniper.ui.AppViewModel
+import com.chd.academicsniper.ui.adaptive.LocalWidthSizeClass
+import com.chd.academicsniper.ui.adaptive.WidthSizeClass
+import com.chd.academicsniper.ui.adaptive.gridColumnsFor
+import com.chd.academicsniper.ui.components.CreditBadge
+import com.chd.academicsniper.ui.components.EmptyHint
+import com.chd.academicsniper.ui.components.FilterChipGroup
+import com.chd.academicsniper.ui.components.InfoRow
+import com.chd.academicsniper.ui.components.InspectBadge
+import com.chd.academicsniper.ui.components.StatusBadge
+import com.chd.academicsniper.ui.components.VotesBadge
+
+private val CATEGORY_FILTERS = listOf(
+    "" to "全部",
+    "校级讲座" to "校级讲座",
+    "院级讲座" to "院级讲座",
+    "校级实践活动" to "校级实践活动"
+)
+
+@Composable
+fun HallScreen(vm: AppViewModel) {
+    val widthClass = LocalWidthSizeClass.current
+    var filtersExpanded by rememberSaveable {
+        // 宽屏有空间, 默认展开筛选; 手机窄屏默认收起, 把首屏留给活动列表
+        mutableStateOf(widthClass != WidthSizeClass.Compact)
+    }
+    var detailOf by remember { mutableStateOf<Activity?>(null) }
+
+    Column(Modifier.fillMaxSize()) {
+        // ---------------- 搜索与刷新 ----------------
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = vm.keyword,
+                onValueChange = { vm.keyword = it; vm.page = 1 },
+                singleLine = true,
+                placeholder = { Text("搜索讲座 / 主题 / 专家 / 编号 / 电话", fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = { vm.requestFullSync() }) {
+                Icon(Icons.Filled.Refresh, contentDescription = "重新同步全校活动")
+            }
+        }
+
+        // ---------------- 缓存状态条 ----------------
+        CacheStatusBar(vm)
+
+        // ---------------- 筛选折叠头 ----------------
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = { filtersExpanded = !filtersExpanded }) {
+                Icon(
+                    if (filtersExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null
+                )
+                Spacer(Modifier.width(4.dp))
+                Text("筛选与分类", fontSize = 14.sp)
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "筛选后 ${vm.filtered.size} 场 / 全校 ${vm.totalCount} 场",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (filtersExpanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                FilterChipGroup(
+                    label = "分类",
+                    options = CATEGORY_FILTERS.map { it.first },
+                    selected = vm.categoryFilter,
+                    onSelect = { vm.categoryFilter = it; vm.page = 1 },
+                    displayName = { v -> CATEGORY_FILTERS.first { it.first == v }.second }
+                )
+                FilterChipGroup(
+                    label = "校区",
+                    options = Classification.CAMPUS_FILTERS,
+                    selected = vm.campusFilter,
+                    onSelect = { vm.campusFilter = it; vm.page = 1 },
+                    displayName = { v ->
+                        when (v) {
+                            Classification.CAMPUS_SOUTH -> "南校区全部"
+                            Classification.CAMPUS_UNKNOWN -> "未标注/线上"
+                            Classification.CAMPUS_WEISHUI -> "北区·渭水"
+                            Classification.CAMPUS_EAST -> "南区·东院"
+                            Classification.CAMPUS_WEST -> "南区·西院"
+                            Classification.CAMPUS_NORTH -> "南区·北院(本部)"
+                            else -> v
+                        }
+                    }
+                )
+                FilterChipGroup(
+                    label = "状态",
+                    options = Classification.STATUS_FILTERS,
+                    selected = vm.statusFilter,
+                    onSelect = { vm.statusFilter = it; vm.page = 1 }
+                )
+                FilterChipGroup(
+                    label = "认定学分",
+                    options = listOf("全部", "学术学分", "科创实践学分"),
+                    selected = vm.creditFilter,
+                    onSelect = { vm.creditFilter = it; vm.page = 1 },
+                    displayName = { v ->
+                        when (v) {
+                            "学术学分" -> "🎓 学术学分"
+                            "科创实践学分" -> " 科创实践学分"
+                            else -> v
+                        }
+                    }
+                )
+                FilterChipGroup(
+                    label = "活动时段",
+                    options = Classification.PERIOD_FILTERS,
+                    selected = vm.periodFilter,
+                    onSelect = { vm.periodFilter = it; vm.page = 1 }
+                )
+            }
+        }
+
+        HorizontalDivider(Modifier.padding(top = 8.dp))
+
+        // ---------------- 活动列表 ----------------
+        Box(Modifier.fillMaxSize()) {
+            when {
+                vm.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+
+                vm.filtered.isEmpty() -> Column(Modifier.fillMaxSize()) {
+                    // 缓存错误要如实说明原因, 而不是显示误导性的"暂无活动"
+                    vm.cacheError?.let {
+                        EmptyHint("活动数据获取失败：$it")
+                    } ?: EmptyHint(
+                        if (vm.activities.isEmpty()) "暂无活动数据，点击右上角刷新试试"
+                        else "没有符合当前筛选条件的活动"
+                    )
+                }
+
+                else -> LazyVerticalGrid(
+                    columns = GridCells.Fixed(gridColumnsFor(widthClass)),
+                    contentPadding = PaddingValues(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(vm.pageItems, key = { it.id }) { act ->
+                        ActivityCard(
+                            activity = act,
+                            queued = vm.coordinator.isRunning(act.id),
+                            onDetail = { detailOf = act },
+                            onQueue = { vm.startTasks(listOf(act.id)) },
+                            onUnqueue = { vm.stopTask(act.id) },
+                            onInstant = { vm.instantGrab(act.id, act.name) },
+                            onRefreshVotes = { vm.refreshVotes(act.id, act.name) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---------------- 分页 ----------------
+        if (vm.filtered.isNotEmpty()) {
+            PaginationBar(vm)
+        }
+    }
+
+    detailOf?.let { act ->
+        ActivityDetailDialog(activity = act, onDismiss = { detailOf = null })
+    }
+}
+
+@Composable
+private fun CacheStatusBar(vm: AppViewModel) {
+    val savedAt = vm.cacheSavedAt
+    val text = when {
+        vm.syncing -> "正在后台同步全校活动…"
+        savedAt != null -> "缓存于 ${relativeTime(savedAt)} 更新（有效期内本地秒开，零校园请求）"
+        else -> "尚无本地缓存"
+    }
+    Text(
+        text = text,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+    )
+}
+
+private fun relativeTime(ms: Long): String {
+    val diff = System.currentTimeMillis() - ms
+    val min = diff / 60000
+    return when {
+        min < 1 -> "刚刚"
+        min < 60 -> "$min 分钟前"
+        min < 1440 -> "${min / 60} 小时前"
+        else -> "${min / 1440} 天前"
+    }
+}
+
+@Composable
+private fun PaginationBar(vm: AppViewModel) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        OutlinedButton(
+            onClick = { vm.page = (vm.page - 1).coerceAtLeast(1) },
+            enabled = vm.page > 1
+        ) { Text("上一页", fontSize = 13.sp) }
+
+        Text(
+            text = "第 ${vm.page} / ${vm.pageCount} 页",
+            fontSize = 13.sp,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+
+        OutlinedButton(
+            onClick = { vm.page = (vm.page + 1).coerceAtMost(vm.pageCount) },
+            enabled = vm.page < vm.pageCount
+        ) { Text("下一页", fontSize = 13.sp) }
+    }
+}
+
+/**
+ * 活动卡片。
+ *
+ * 适配要点: 卡片内部用 Column 自然堆叠, 不设固定高度;
+ * 标题允许最多 2 行并省略 —— 中文讲座名普遍较长, 单行截断会丢失关键信息。
+ */
+@Composable
+private fun ActivityCard(
+    activity: Activity,
+    queued: Boolean,
+    onDetail: () -> Unit,
+    onQueue: () -> Unit,
+    onUnqueue: () -> Unit,
+    onInstant: () -> Unit,
+    onRefreshVotes: () -> Unit
+) {
+    val finished = activity.isFinished()
+    val grabEnded = activity.isGrabEnded()
+    val grabNotStarted = activity.isGrabNotStarted()
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            // 已结束的活动视觉淡化; 仅抢票截止但活动未结束的保持全对比度
+            containerColor = if (finished) MaterialTheme.colorScheme.surfaceVariant
+            else MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            // 标题
+            Text(
+                text = activity.name,
+                fontSize = 15.sp,
+                lineHeight = 21.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            // 学术主题(与讲座名不同才显示 —— 主题往往比"虹学讲堂(720讲)"这类名称更有信息量)
+            activity.theme?.takeIf { it != activity.name }?.let {
+                Text(
+                    text = "🎙️ $it",
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp)
+                )
+            }
+
+            // 徽章行(自动换行, 窄屏不溢出)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CreditBadge(activity.credit)
+                StatusBadge(activity.status)
+                InspectBadge(activity.inspectRaw?.let { it == "是" })
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            activity.code?.let {
+                Text(
+                    text = "#$it",
+                    fontSize = 11.sp,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            InfoRow("抢票时间", TimeUtil.formatRange(activity.ticketStart, activity.ticketEnd))
+            InfoRow("活动时间", TimeUtil.formatRange(activity.startTime, activity.endTime))
+            InfoRow("地点", activity.address)
+            InfoRow("主讲", activity.lecturer)
+
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(8.dp))
+
+            // 底栏: 余票 + 操作按钮。窄屏时允许换行(卡片在单列布局下宽度充足, 但大字体下需要折行)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                VotesBadge(activity)
+                Spacer(Modifier.weight(1f))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AssistChip(
+                        onClick = onRefreshVotes,
+                        label = { Text("查余票", fontSize = 12.sp) }
+                    )
+                    ActionButton(
+                        finished = finished,
+                        grabEnded = grabEnded,
+                        grabNotStarted = grabNotStarted,
+                        queued = queued,
+                        soldOut = activity.displayVotes <= 0,
+                        onQueue = onQueue,
+                        onUnqueue = onUnqueue,
+                        onInstant = onInstant
+                    )
+                }
+            }
+
+            TextButton(onClick = onDetail, modifier = Modifier.align(Alignment.End)) {
+                Text(" 专家与活动详情", fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+/**
+ * 操作按钮按活动的时间生命周期自适应 —— 与桌面版 v1.2.3 的六态逻辑逐条对齐。
+ * 关键点: 抢票截止后无论是否还有退票回流余票, 一律禁用 —— 校方通道已关闭。
+ */
+@Composable
+private fun ActionButton(
+    finished: Boolean,
+    grabEnded: Boolean,
+    grabNotStarted: Boolean,
+    queued: Boolean,
+    soldOut: Boolean,
+    onQueue: () -> Unit,
+    onUnqueue: () -> Unit,
+    onInstant: () -> Unit
+) {
+    when {
+        queued -> Button(onClick = onUnqueue) { Text("移出挂机", fontSize = 12.sp) }
+
+        finished -> OutlinedButton(onClick = {}, enabled = false) { Text("活动已结束", fontSize = 12.sp) }
+
+        grabEnded -> OutlinedButton(onClick = {}, enabled = false) { Text("抢票已截止", fontSize = 12.sp) }
+
+        grabNotStarted -> Button(onClick = onQueue) { Text("预约抢票", fontSize = 12.sp) }
+
+        soldOut -> Button(onClick = onQueue) { Text("挂机捡漏", fontSize = 12.sp) }
+
+        else -> Button(onClick = onInstant) { Text("立即抢票", fontSize = 12.sp) }
+    }
+}
+
+/** 专家与活动详情弹窗(对应桌面版的「专家详情」) */
+@Composable
+private fun ActivityDetailDialog(activity: Activity, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = activity.lecturer?.let { "👨‍ $it" } ?: "📖 活动详情",
+                fontSize = 16.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CreditBadge(activity.credit)
+                    InspectBadge(activity.inspectRaw?.let { it == "是" })
+                }
+                Spacer(Modifier.height(8.dp))
+
+                InfoRow("活动名称", activity.name)
+                InfoRow("学术主题", activity.theme)
+                InfoRow("内部编号", activity.code, mono = true)
+                InfoRow("举办单位", activity.organizer)
+                InfoRow("校区", activity.campusGroup)
+                InfoRow("地点", activity.address)
+                InfoRow("抢票时间", TimeUtil.formatRange(activity.ticketStart, activity.ticketEnd))
+                InfoRow("活动时间", TimeUtil.formatRange(activity.startTime, activity.endTime))
+                InfoRow("咨询电话", activity.phone, mono = true)
+                InfoRow("录入信息", activity.createdUser?.let { u -> activity.createdTime?.let { t -> "$t · $u" } })
+
+                activity.introduce?.let {
+                    Spacer(Modifier.height(8.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "专家背景与讲座介绍",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = it,
+                        fontSize = 13.sp,
+                        lineHeight = 21.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "学分认定说明：${activity.credit.desc}",
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
+    )
+}

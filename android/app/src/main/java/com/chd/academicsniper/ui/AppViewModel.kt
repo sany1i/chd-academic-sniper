@@ -1,0 +1,328 @@
+package com.chd.academicsniper.ui
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.chd.academicsniper.SniperApp
+import com.chd.academicsniper.SniperService
+import com.chd.academicsniper.core.Activity
+import com.chd.academicsniper.core.Classification
+import com.chd.academicsniper.core.RegistrationService
+import com.chd.academicsniper.core.SniperResult
+import com.chd.academicsniper.core.SniperTask
+import com.chd.academicsniper.core.UserProfile
+import com.chd.academicsniper.core.campusGroup
+import com.chd.academicsniper.core.credit
+import com.chd.academicsniper.core.displayVotes
+import com.chd.academicsniper.core.period
+import com.chd.academicsniper.core.searchHaystack
+import com.chd.academicsniper.core.status
+import com.chd.academicsniper.core.votesCapacity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 界面状态中枢。
+ *
+ * 职责边界: 这里只做"把 Application 容器里的状态镜像成 Compose 可观察状态 + 触发动作"。
+ * 真正的抢票任务活在 Application 容器的 SniperCoordinator 里, 所以:
+ *   · ViewModel 被销毁(切后台/进程内重建界面)不影响倒计时;
+ *   · 界面回到前台时重新拉一次快照即可看到最新进度。
+ */
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val container = (application as SniperApp).container
+    val config get() = container.config
+    val coordinator get() = container.coordinator
+    val timeSync get() = container.timeSync
+
+    companion object {
+        const val PAGE_SIZE = 20
+    }
+
+    // ---------------- 活动大厅 ----------------
+
+    var activities by mutableStateOf<List<Activity>>(emptyList())
+        private set
+    var totalCount by mutableStateOf(0)
+        private set
+    var cacheSavedAt by mutableStateOf<Long?>(null)
+        private set
+    var syncing by mutableStateOf(false)
+        private set
+    var cacheError by mutableStateOf<String?>(null)
+        private set
+    var loading by mutableStateOf(true)
+        private set
+
+    // 筛选与分页状态(放在 ViewModel 里, 切页签/旋转屏幕都不会丢)
+    var keyword by mutableStateOf("")
+    var campusFilter by mutableStateOf("全部")
+    var creditFilter by mutableStateOf("全部")
+    var periodFilter by mutableStateOf("全部")
+    var statusFilter by mutableStateOf("全部")
+    var categoryFilter by mutableStateOf("")
+    var page by mutableStateOf(1)
+
+    /** 应用全部筛选后的活动列表 */
+    val filtered: List<Activity>
+        get() {
+            val kw = keyword.trim().lowercase()
+            return activities.filter { a ->
+                if (categoryFilter.isNotEmpty() && a.type != categoryFilter) return@filter false
+                if (creditFilter != "全部" && a.credit.key.key != creditFilter) return@filter false
+                if (!Classification.campusMatches(campusFilter, a.campusGroup)) return@filter false
+                if (periodFilter != "全部" && a.period != periodFilter) return@filter false
+                if (statusFilter != "全部" && !Classification.statusMatches(statusFilter, a.status)) return@filter false
+                if (kw.isNotEmpty() && !a.searchHaystack.contains(kw)) return@filter false
+                true
+            }
+        }
+
+    val pageCount: Int get() = ((filtered.size + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
+
+    val pageItems: List<Activity>
+        get() {
+            val f = filtered
+            val p = page.coerceIn(1, pageCount)
+            val from = (p - 1) * PAGE_SIZE
+            return f.subList(from, minOf(from + PAGE_SIZE, f.size))
+        }
+
+    // ---------------- 学生与票夹 ----------------
+
+    var profile by mutableStateOf<UserProfile?>(null)
+        private set
+    var authError by mutableStateOf<String?>(null)
+        private set
+    var tickets by mutableStateOf<List<RegistrationService.Registration>>(emptyList())
+        private set
+    var ticketsLoading by mutableStateOf(false)
+        private set
+    var ticketsError by mutableStateOf<String?>(null)
+        private set
+
+    // ---------------- 抢票任务 ----------------
+
+    var tasks by mutableStateOf<List<SniperTask>>(emptyList())
+        private set
+
+    /** 最新一条引擎事件, 供控制台日志区展示 */
+    var lastEvent by mutableStateOf<com.chd.academicsniper.core.SniperEvent?>(null)
+        private set
+
+    /** 一次性提示(原生 Snackbar 文案) */
+    var toast by mutableStateOf<String?>(null)
+
+    // ---------------- 时钟与连通性 ----------------
+
+    var clockText by mutableStateOf("校准中…")
+        private set
+    var clockOffsetMs by mutableStateOf(0L)
+        private set
+
+    init {
+        container.coordinator.onTasksChanged = { refreshTasks() }
+        container.coordinator.onEvent = { lastEvent = it }
+        profile = container.auth.getProfile()
+    }
+
+    // ---------------- 动作 ----------------
+
+    fun loadActivities(force: Boolean = false) {
+        viewModelScope.launch {
+            loading = activities.isEmpty()
+            val view = container.activityCache.serve(force)
+            applyView(view)
+            loading = false
+        }
+    }
+
+    private fun applyView(view: com.chd.academicsniper.core.ActivityCache.CacheView) {
+        activities = view.rows
+        totalCount = view.total
+        cacheSavedAt = view.savedAt
+        syncing = view.syncing
+        cacheError = view.error
+        if (page > pageCount) page = pageCount
+    }
+
+    fun requestFullSync() {
+        container.activityCache.requestFullSync()
+        syncing = true
+    }
+
+    suspend fun syncTime(): com.chd.academicsniper.core.SyncResult {
+        val running = coordinator.hasRunningTasks
+        // 抢票任务运行期间时钟已冻结: 本次只测量不写入(否则开火时刻会被平移)
+        val res = container.timeSync.sync(3, applyOverride = if (running) false else null)
+        container.lastSync = res
+        clockOffsetMs = res.clockOffset
+        clockText = if (res.synced) {
+            "延迟 ${res.rtt}ms · 偏移 ${if (res.clockOffset >= 0) "+" else ""}${res.clockOffset}ms"
+        } else {
+            "使用本地时钟" + (res.error?.let { "（$it）" } ?: "")
+        }
+        return res
+    }
+
+    fun testConnection() {
+        viewModelScope.launch {
+            try {
+                val (serverTime, rtt, status) = container.api.ping()
+                val offset = serverTime?.let { it - System.currentTimeMillis() } ?: 0L
+                clockOffsetMs = offset
+                clockText = "延迟 ${rtt}ms · 偏移 ${if (offset >= 0) "+" else ""}${offset}ms · HTTP $status"
+                toast = "连接正常：延迟 ${rtt}ms，HTTP $status"
+            } catch (e: Exception) {
+                clockText = "离线模式"
+                toast = e.message ?: "连接失败"
+            }
+        }
+    }
+
+    fun verifyToken(token: String? = null) {
+        viewModelScope.launch {
+            authError = null
+            val res = container.auth.verifyAndFetchUser(token)
+            if (res.valid) {
+                profile = res.profile
+                toast = "Token 校验通过，欢迎 ${res.profile?.name.orEmpty()}"
+                loadActivities(force = true)
+            } else {
+                authError = res.error
+                toast = res.error
+            }
+        }
+    }
+
+    fun logout() {
+        container.auth.logout()
+        profile = null
+        tickets = emptyList()
+        toast = "已退出登录（本机 Token 已清除）"
+    }
+
+    /** 从剪贴板/分享文本里导入 Token */
+    fun importTokenFromText(raw: String) {
+        val jwt = container.api.sanitizeToken(raw)
+        if (jwt.isEmpty()) {
+            toast = "未在内容中识别到 Token"
+            return
+        }
+        verifyToken(jwt)
+    }
+
+    fun startTasks(ids: List<String>) {
+        val p = profile
+        if (p == null) {
+            toast = "请先绑定 Token"
+            return
+        }
+        viewModelScope.launch {
+            val outcome = coordinator.startTasks(ids, p)
+            refreshTasks()
+            toast = outcome.error
+                ?: outcome.rejected.firstOrNull()?.let { "部分未入队：${it.reason}" }
+                ?: "已锁定 ${outcome.started.size} 场活动，倒计时已启动"
+        }
+    }
+
+    fun stopTask(id: String) {
+        coordinator.stop(id)
+        refreshTasks()
+        toast = "已移出挂机队列"
+    }
+
+    fun stopAllTasks() {
+        coordinator.stopAll()
+        refreshTasks()
+        toast = "已终止全部挂机任务"
+    }
+
+    fun instantGrab(id: String, activityName: String) {
+        val p = profile
+        if (p == null) {
+            toast = "请先绑定 Token"
+            return
+        }
+        viewModelScope.launch {
+            val r = coordinator.instantGrab(id, p)
+            toast = if (r.ok) "$activityName：${r.message}" else "未能抢票：${r.message}"
+        }
+    }
+
+    fun refreshVotes(id: String, activityName: String) {
+        viewModelScope.launch {
+            val act = coordinator.refreshVotes(id)
+            if (act != null) {
+                val v = act.displayVotes
+                val cap = act.votesCapacity
+                toast = "$activityName：当前余票 $v${if (cap > 0) " / $cap" else ""}"
+                loadActivities()
+            } else {
+                toast = "刷新余票失败，请检查网络"
+            }
+        }
+    }
+
+    private fun refreshTasks() {
+        tasks = coordinator.list()
+        // 有挂机任务时拉起前台服务保活; 任务清空自动停止
+        if (config.foregroundService) {
+            runCatching { SniperService.update(getApplication(), tasks.size) }
+        }
+    }
+
+    /** 任务列表需要高频刷新(倒计时), 界面在可见时调用 */
+    fun tick() {
+        refreshTasks()
+    }
+
+    fun loadTickets() {
+        viewModelScope.launch {
+            ticketsLoading = true
+            ticketsError = null
+            try {
+                tickets = withContext(Dispatchers.IO) { container.registration.myTickets() }
+            } catch (e: Exception) {
+                ticketsError = e.message
+            }
+            ticketsLoading = false
+        }
+    }
+
+    fun profileStats() = container.registration.statsOf(tickets, tasks.size)
+
+    /** 组合一段可复制的学籍摘要 */
+    fun profileSummaryText(): String {
+        val u = profile ?: return ""
+        return buildString {
+            appendLine("【长安大学学生学籍档案】")
+            appendLine("姓名: ${u.name}")
+            appendLine("学号: ${u.xh.orEmpty()}")
+            appendLine("培养学院: ${u.college.orEmpty()}")
+            appendLine("专业: ${u.major.orEmpty()}")
+            appendLine("年级: ${u.grade.orEmpty()}")
+            appendLine("班级: ${u.className ?: "未划分独立班"}")
+            appendLine("入学时间: ${u.enrollDate.orEmpty()}")
+            appendLine("培养方式: ${u.examMode.orEmpty()}")
+            appendLine("联系电话: ${u.phone.orEmpty()}")
+        }.trim()
+    }
+
+    override fun onCleared() {
+        // 只解绑界面回调, 绝不停掉抢票任务 —— 任务归 Application 容器管
+        container.coordinator.onTasksChanged = null
+        container.coordinator.onEvent = null
+        super.onCleared()
+    }
+}
