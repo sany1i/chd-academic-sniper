@@ -921,6 +921,41 @@ class EngineRegressionTest {
         )
     }
 
+    /**
+     * ★回归: 「余票显示」和「查余票」两个框对不齐。
+     *
+     * 真实原因(查了 material3 的字节码才确认): 可点击组件经 Surface 时会套一层
+     * `MinimumInteractiveModifier`, 在**布局**上给足 48dp 最小触摸热区, 看得见的芯片外框
+     * (32dp)是居中放在里面的; 而余票徽章不可点击, 布局高度就是它自己的 32dp。
+     * 偏偏 `FlowRow` **只能顶部对齐**(本项目用的 foundation 版本没有 itemVerticalAlignment),
+     * 于是徽章贴在 48dp 热区顶部, 比芯片外框高出约 8dp。
+     *
+     * 修法: 换回 `Row` + `verticalAlignment = CenterVertically` —— 外框必然落在同一条中线上。
+     * 这个断言防止再退回 FlowRow(那等于再犯一次)。
+     */
+    @Test
+    fun votesRowCentersBadgeAgainstChip() {
+        val f = findUp("src/main/java/com/chd/academicsniper/ui/screens/HallScreen.kt")
+            ?: findUp("app/src/main/java/com/chd/academicsniper/ui/screens/HallScreen.kt")
+        assertNotNull("找不到 HallScreen.kt, 该断言本身失效", f)
+        val src = f!!.readText()
+        val footer = src.substringAfter("底栏排版", "").substringBefore("onInstant = onInstant")
+
+        assertTrue("能定位到卡片底栏", footer.isNotEmpty())
+        assertTrue(
+            "★回归: 票数行/操作行必须垂直居中(verticalAlignment = CenterVertically)",
+            footer.contains("verticalAlignment = Alignment.CenterVertically")
+        )
+        assertFalse(
+            "★回归: 底栏不得退回 FlowRow —— 它只能顶部对齐, 徽章会比芯片外框高出一截",
+            footer.contains("FlowRow(")
+        )
+        assertTrue(
+            "★左侧槽位要用 weight(1f) 吃掉剩余宽度, 右侧按钮才会稳定贴住右边缘",
+            footer.contains("Modifier.weight(1f)")
+        )
+    }
+
     /** 从测试工作目录(android/app)逐级向上找源码文件, 兼容在不同目录下执行 Gradle */
     private fun findUp(relPath: String): File? {
         val normalized = relPath.replace('/', File.separatorChar)

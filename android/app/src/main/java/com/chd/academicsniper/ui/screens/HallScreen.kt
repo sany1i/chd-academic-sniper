@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -442,7 +440,6 @@ private fun PaginationBar(vm: AppViewModel) {
  * 适配要点: 卡片内部用 Column 自然堆叠, 不设固定高度;
  * 标题允许最多 2 行并省略 —— 中文讲座名普遍较长, 单行截断会丢失关键信息。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActivityCard(
     activity: Activity,
@@ -525,22 +522,31 @@ private fun ActivityCard(
 
             // 底栏排版: 两行两列 —— 左列是「数据与次要入口」, 右列是「两个动作按钮」。
             //
-            //   [状态标签 + 余票/总票]          [🔄 查余票]
-            //   [📖 专家与活动详情]             [抢票动作]
+            //   [状态标签 + 余票/总票]          [查余票]
+            //   [专家与活动详情]               [抢票动作]
             //
-            // 右侧一列上下都是按钮且都靠右对齐, 左侧一列都是信息与次要入口且都靠左对齐,
-            // 这样才成"列"。之前把抢票动作放在左、详情放在右, 两列的元素是交错的, 看着乱。
-            //
-            // 用 FlowRow + SpaceBetween 而不是 Row: 放得下时左右分列; 系统字体放大到极限时
-            // 会折行(各自独占一行), 不会像 Row 那样把内容压扁或直接截断。
-            // 行内两个元素高度也对齐: 徽章 minHeight 与 AssistChip 同为 32dp,
-            // 详情(TextButton)与抢票按钮同为 40dp。
-            FlowRow(
+            // ★ 为什么必须是 Row + verticalAlignment = CenterVertically, 不能用 FlowRow:
+            //   Material3 的可点击组件(Chip / Button)渲染时会经由 Surface 套一层
+            //   MinimumInteractiveModifier(见 material3 的 InteractiveComponentSizeKt):
+            //   它在**布局**上给足 48dp 的最小触摸热区, 而看得见的外框
+            //   (芯片 32dp / 按钮 40dp)是居中放在这个热区里的。
+            //   于是芯片的布局盒是 48dp, 而徽章只有 32dp(它不可点击, 没有热区补高);
+            //   偏偏 FlowRow **只能顶部对齐**(该版本没有 itemVerticalAlignment 参数),
+            //   徽章就贴在 48dp 热区的顶部, 比芯片的外框高出约 8dp ——
+            //   这正是"余票显示和查询余票两个框对不齐"的真实原因。
+            //   换成垂直居中后, 两个可见外框必然落在同一条中线上。
+            //   (上一版按"芯片 32dp"去给徽章设 minHeight=32dp 是治错了方向 —— 对齐的不是
+            //    外框高度, 而是热区盒子的中线。)
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                VotesBadge(activity)
+                // 左槽: weight(1f) 吃掉剩余宽度并把徽章靠左放 → 右侧芯片始终贴住右边缘。
+                // 宽度不够时徽章在槽内自然折行, 既不会被裁掉, 也不会把芯片挤出去。
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    VotesBadge(activity)
+                }
+                Spacer(Modifier.width(8.dp))
                 AssistChip(
                     onClick = onRefreshVotes,
                     label = { Text("\uD83D\uDD04 查余票", fontSize = 12.sp) }
@@ -549,21 +555,24 @@ private fun ActivityCard(
 
             Spacer(Modifier.height(4.dp))
 
-            FlowRow(
+            // 操作行: 左 = 专家与活动详情, 右 = 抢票动作。构造与上一行完全一致。
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // 左对齐意图: TextButton 默认左右各 12dp 内边距, 文字会缩进到比徽章右 12dp 处,
-                // 左列看起来就没对齐。把起始内边距去掉, 让它的文字与徽章的左边缘齐平。
-                TextButton(
-                    onClick = onDetail,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        start = 0.dp, end = 12.dp, top = 8.dp, bottom = 8.dp
-                    )
-                ) {
-                    Text("\uD83D\uDCD6 专家与活动详情", fontSize = 12.sp)
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    TextButton(
+                        onClick = onDetail,
+                        // 默认左右各 12dp 内边距会把文字推进去, 左列左边缘就与徽章对不齐;
+                        // 去掉起始内边距, 让两者左边缘齐平。
+                        contentPadding = PaddingValues(
+                            start = 0.dp, end = 12.dp, top = 8.dp, bottom = 8.dp
+                        )
+                    ) {
+                        Text("\uD83D\uDCD6 专家与活动详情", fontSize = 12.sp)
+                    }
                 }
+                Spacer(Modifier.width(8.dp))
                 ActionButton(
                     activity = activity,
                     queued = queued,
