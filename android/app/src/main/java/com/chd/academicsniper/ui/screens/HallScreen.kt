@@ -328,12 +328,7 @@ private fun FilterPanel(vm: AppViewModel) {
             selected = vm.periodFilter,
             onSelect = { vm.periodFilter = it; vm.page = 1 }
         )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = "面板随列表一起滚动，继续上滑可看到后面几组条件",
-            fontSize = 11.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+
     }
 }
 

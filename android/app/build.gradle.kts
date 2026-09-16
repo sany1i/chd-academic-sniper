@@ -14,11 +14,11 @@ android {
         // 24 = Android 7.0, 覆盖约 98% 在用机型, 且避开 multidex/desugaring 的额外配置
         minSdk = 24
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.0.8"
+        versionCode = 10
+        versionName = "1.0.9"
 
         // 让 BuildConfig 带上版本信息, 供"关于"页与将来的一致性校验使用
-        buildConfigField("String", "APP_VERSION_NAME", "\"1.0.8\"")
+        buildConfigField("String", "APP_VERSION_NAME", "\"1.0.9\"")
     }
 
     buildTypes {
