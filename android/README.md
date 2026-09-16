@@ -46,25 +46,38 @@ nodejs-mobile。既然目标是只跑安卓、且后续不再频繁更新，**�
 
 ## 构建
 
-工具链（本机已有，无需下载 Android Studio）：
+工具链放在**独立目录** `D:\AndroidToolchain\`（不属于任何项目 —— 避免清理某个项目时连带毁掉构建能力）：
 
-| 组件 | 位置 |
-| :--- | :--- |
-| JDK 17.0.14 | `D:\Projects\Project_2\toolchain\jdk17` |
-| Android SDK（platform 34 / build-tools 34.0.0） | `D:\Projects\Project_2\toolchain\android-sdk` |
-| Gradle 8.9 | `D:\Projects\Project_2\toolchain\gradle-8.9` |
+| 组件 | 位置 | 体积 |
+| :--- | :--- | ---: |
+| JDK 17.0.14 (Zulu) | `D:\AndroidToolchain\jdk17` | 308 MB |
+| Android SDK（platform 34 / build-tools 34.0.0 / platform-tools） | `D:\AndroidToolchain\android-sdk` | 342 MB |
+| Gradle 8.9 | `D:\AndroidToolchain\gradle-8.9` | 144 MB |
+
+**一键构建**（脚本会自动查找工具链，也支持用 `JAVA_HOME` / `ANDROID_HOME` / `GRADLE_HOME` 覆盖）：
 
 ```powershell
-$env:JAVA_HOME = 'D:\Projects\Project_2\toolchain\jdk17'
-& 'D:\Projects\Project_2\toolchain\gradle-8.9\bin\gradle.bat' -p 'D:\Projects\Project_6\android' assembleDebug
-# 跑回归测试
-& 'D:\Projects\Project_2\toolchain\gradle-8.9\bin\gradle.bat' -p 'D:\Projects\Project_6\android' testDebugUnitTest
+.\build.ps1                  # debug + release + 单元测试
+.\build.ps1 -Task test       # 只跑回归测试
+.\build.ps1 -Clean           # 先清理再构建
+.\build.ps1 -Install         # 构建后用 adb 装到已连接的手机
 ```
 
-产物：`android\app\build\outputs\apk\debug\app-debug.apk`
+也可以手工调用（等价）：
+
+```powershell
+$env:JAVA_HOME = 'D:\AndroidToolchain\jdk17'
+& 'D:\AndroidToolchain\gradle-8.9\bin\gradle.bat' -p $PWD assembleDebug
+& 'D:\AndroidToolchain\gradle-8.9\bin\gradle.bat' -p $PWD testDebugUnitTest
+```
+
+产物：`app\build\outputs\apk\debug\app-debug.apk` 与 `app\build\outputs\apk\release\app-release.apk`
 
 安装：把 APK 传到手机，点击安装（需在设置里允许"未知来源"）。应用未上架任何商店 ——
 商店不接受此类自动化工具，只能侧载。
+
+> `app\build\` 会有 300MB 左右的构建产物（已 gitignore）。不需要时直接删掉即可，
+> 下次构建会重新生成；成品 APK 另有导出（见下）。
 
 ## 技术选型
 
