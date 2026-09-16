@@ -42,6 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -100,6 +101,16 @@ fun HallScreen(vm: AppViewModel) {
     /** 活动列表的滚动状态: 展开筛选面板后要把内容滚回顶部(见下面的折叠按钮) */
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
+    // 搜索 / 切筛选 / 翻页 之后一律把列表滚回顶部。
+    // 否则新结果是从"上次看到的位置"开始显示的 —— 搜索时最明显: 打完关键词列表还停在
+    // 半中间, 看起来像"没搜到"或"内容没变"。用 scrollToItem 瞬移而不是动画,
+    // 免得边打字边滚动晃眼。
+    LaunchedEffect(
+        vm.keyword, vm.categoryFilter, vm.campusFilter, vm.creditFilter,
+        vm.periodFilter, vm.statusFilter, vm.page
+    ) {
+        runCatching { gridState.scrollToItem(0) }   // 加载中列表尚未挂载, 忽略
+    }
 
     Column(Modifier.fillMaxSize()) {
         // ---------------- 未登录引导横幅 ----------------
@@ -107,50 +118,32 @@ fun HallScreen(vm: AppViewModel) {
             LoginBanner(onLogin = { vm.startCampusLogin() }, onPaste = { vm.toast = "可到【参数设置】粘贴微信链接" })
         }
 
-        // ---------------- 搜索与刷新 ----------------
+        // ---------------- 搜索 + 刷新(合并成一行) ----------------
+        //
+        // 三个挤一行是刻意的: 搜索框吃掉剩余宽度, 右边两个动作收成图标按钮 ——
+        // 带文字的"获取所有活动"是 6 个字, 会把搜索框压到只剩一半, 反而更难用。
+        // 两个动作的代价差别很大, 图标要能分辨(长按/读屏有完整说明):
+        //    更新      = 只拉第一页(与校方活动界面一致, 轻量快速)
+        //    获取全部  = 全量逐页拉取(较慢, 但本地分页/搜索才能覆盖全校)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedTextField(
                 value = vm.keyword,
                 onValueChange = { vm.keyword = it; vm.page = 1 },
                 singleLine = true,
-                placeholder = { Text("搜索讲座 / 主题 / 专家 / 编号 / 电话", fontSize = 13.sp) },
+                placeholder = { Text("搜索讲座/主题/专家/编号/电话", fontSize = 12.sp) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 modifier = Modifier.weight(1f)
             )
-        }
-
-        // 两个刷新动作的代价完全不同, 因此分开成两个按钮由用户自己选:
-        //   【更新】       只拉第一页 —— 与校方活动界面一致, 轻量快速
-        //   【获取所有活动】全量逐页拉取 —— 较慢, 但本地分页/搜索才能覆盖全校
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedButton(
-                onClick = { vm.refreshFirstPage() },
-                enabled = !vm.syncing,
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("更新", fontSize = 13.sp)
+            IconButton(onClick = { vm.refreshFirstPage() }, enabled = !vm.syncing) {
+                Icon(Icons.Filled.Refresh, contentDescription = "更新：只拉第一页")
             }
-            OutlinedButton(
-                onClick = { vm.fetchAllActivities() },
-                enabled = !vm.syncing,
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("获取所有活动", fontSize = 13.sp)
+            IconButton(onClick = { vm.fetchAllActivities() }, enabled = !vm.syncing) {
+                Icon(Icons.Filled.Download, contentDescription = "获取所有活动：全量逐页拉取")
             }
         }
 
