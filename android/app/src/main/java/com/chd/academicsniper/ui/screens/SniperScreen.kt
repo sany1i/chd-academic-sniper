@@ -2,6 +2,8 @@ package com.chd.academicsniper.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -101,7 +103,10 @@ private fun TaskList(vm: AppViewModel) {
         ) {
             EmptyHint("暂无挂机任务")
             Text(
-                text = "到【活动大厅】选择讲座后点「预约抢票」或「挂机捡漏」，\n任务会在这里倒计时并在放票瞬间自动开火。",
+                text = "到【活动大厅】选择讲座后点「预约抢票」或「挂机捡漏」，\n" +
+                    "任务会在这里倒计时并在放票瞬间自动开火。\n\n" +
+                    "任务卡上的「\u26A1 立即测试单发」不必等倒计时，\n" +
+                    "可以立刻强发一次，用来验证抢票链路是否通。",
                 fontSize = 13.sp,
                 lineHeight = 20.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -117,13 +122,29 @@ private fun TaskList(vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         items(vm.tasks, key = { it.activityId }) { task ->
-            TaskCard(task = task, onStop = { vm.stopTask(task.activityId) })
+            TaskCard(
+                task = task,
+                // 与桌面版任务卡上的「⚡ 立即测试单发」同一个后端入口
+                onInstant = { vm.instantGrab(task.activityId, task.activityName) },
+                onStop = { vm.stopTask(task.activityId) }
+            )
         }
     }
 }
 
+/**
+ * 单个挂机任务卡。
+ *
+ * 两个操作与桌面版任务卡一一对应:
+ *   · 「⚡ 立即测试单发」= 桌面版点它打 `/api/snipe/instant`, 不等倒计时立刻强发一次
+ *     (这里走 [com.chd.academicsniper.core.SniperCoordinator.instantGrab], 同样过合规闸门)。
+ *   · 「移出挂机」= 终止该任务的引擎并从队列移除。
+ * 按钮始终可点 —— 即使抢票已截止: 闸门会拦下请求并把原因回显到引擎日志,
+ * 比起"点了没反应"，明确的原因对调试更有用。
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TaskCard(task: SniperTask, onStop: () -> Unit) {
+private fun TaskCard(task: SniperTask, onInstant: () -> Unit, onStop: () -> Unit) {
     val phaseText = when (task.phase) {
         SniperTask.Phase.Countdown -> "倒计时中"
         SniperTask.Phase.Firing -> "正在开火"
@@ -192,16 +213,27 @@ private fun TaskCard(task: SniperTask, onStop: () -> Unit) {
             }
 
             Spacer(Modifier.height(10.dp))
-            Row(
+            Text(
+                text = phaseText,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(8.dp))
+
+            // 操作按钮用 FlowRow 自动换行:
+            //   横屏/平板下任务列表只占半栏(约 360dp), 再叠加系统字体放大(最大 2×),
+            //   两个中文按钮并排必然溢出。FlowRow 会折成两行, 而不是把按钮压扁或截断文字。
+            //   顺序与桌面版一致: 「立即测试单发」(次要样式) 在左, 「移出挂机」在右。
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = phaseText,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
+                OutlinedButton(onClick = onInstant) {
+                    Text("\u26A1 立即测试单发", fontSize = 12.sp)
+                }
                 Button(onClick = onStop) { Text("移出挂机", fontSize = 12.sp) }
             }
         }

@@ -11,6 +11,7 @@ import com.chd.academicsniper.SniperService
 import com.chd.academicsniper.core.Activity
 import com.chd.academicsniper.core.Classification
 import com.chd.academicsniper.core.RegistrationService
+import com.chd.academicsniper.core.SniperEvent
 import com.chd.academicsniper.core.SniperResult
 import com.chd.academicsniper.core.SniperTask
 import com.chd.academicsniper.core.UserProfile
@@ -314,6 +315,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         toast = "已终止全部挂机任务"
     }
 
+    /**
+     * 立即强发一次 —— 挂机大厅卡片的「立即抢票」与抢票控制台任务卡上的
+     * 「⚡ 立即测试单发」共用这一个入口(桌面版两者也都打在 `/api/snipe/instant`)。
+     *
+     * 桌面版点击后做三件事, 这里逐条对齐:
+     *   1. 弹提示(这里用原生 Snackbar 文案);
+     *   2. 把结果写进引擎日志 —— 强发是手动触发的, 没有 SSE 事件, 不写日志就查不到痕迹;
+     *   3. 刷新该场余票 —— 强发会真实改变余票, 不刷新界面就一直显示旧值。
+     * 合规闸门不在这里判断: 闸门在 coordinator 里, 测试开关打开时才放行已截止活动。
+     */
     fun instantGrab(id: String, activityName: String) {
         val p = profile
         if (p == null) {
@@ -323,6 +334,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val r = coordinator.instantGrab(id, p)
             toast = if (r.ok) "$activityName：${r.message}" else "未能抢票：${r.message}"
+            // 写进引擎日志(桌面版是 appendLog, 这里复用日志区的事件槽)
+            lastEvent = SniperEvent(
+                type = if (r.ok) "instant" else "instant-blocked",
+                activityId = id,
+                activityName = activityName,
+                code = r.code,
+                msg = r.message,
+                message = if (r.ok) "手动强发(立即测试单发)" else "手动强发被闸门拦下, 未发出请求"
+            )
+            // 只有真的发出过请求才需要刷新余票; 被拦下时余票不可能变化
+            if (r.ok) {
+                coordinator.refreshVotes(id)
+                loadActivities()
+            }
         }
     }
 

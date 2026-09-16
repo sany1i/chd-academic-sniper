@@ -3,7 +3,7 @@
 > ## 📦 我要装到手机上，APK 在哪？
 >
 > ```
-> D:\Projects\Project_6\dist\android\CHD_Academic_Sniper_Android_v1.0.1_release.apk
+> D:\Projects\Project_6\dist\android\CHD_Academic_Sniper_Android_v1.0.3_release.apk
 > ```
 >
 > 用 `release` 那个（10.4MB）。传到手机点击安装即可（需在设置里允许「未知来源」）。
@@ -71,11 +71,11 @@ GET https://xshd.chd.edu.cn/teunk/index/login
 | 余票徽章按活动状态分支（不谎报"已抢光"） | 已实现 |
 | 学分认定分类（学术学分 vs 科创实践学分） | 已实现，判定顺序与桌面版一致 |
 | 校区归类（含"线上优先判定"与"本部即北院"修正） | 已实现 |
-| 抢票引擎（倒计时 / 自旋锁 / 重试预算 / 结果语义） | 已实现，12 项回归测试覆盖 |
-| 抢票窗口合规闸门（启动校验 + 每轮校验 + 服务端拦截） | 已实现 |
+| 抢票引擎（倒计时 / 自旋锁 / 重试预算 / 结果语义） | 已实现，19 项回归测试覆盖 |
+| 抢票窗口合规闸门（启动校验 + 每轮校验 + 服务端拦截，判定抽成纯函数 `GrabGate`） | 已实现 |
 | **测试开关：允许对已截止活动挂机**（默认关闭） | 已实现 |
 | 时钟精度：Date 头秒截断 +500ms 补偿、多样本均值（σ 259ms→18ms） | 已实现 |
-| 挂机队列 / 立即抢票 / 查余票 | 已实现 |
+| 挂机队列 / 立即抢票 / **任务卡「⚡ 立即测试单发」** / 查余票 | 已实现 |
 | 我的票夹（含 useState 如实释义） | 已实现 |
 | 学籍档案 + 五维统计 + 复制摘要 | 已实现 |
 | 前台服务保活 + 抢票时屏幕常亮 | 已实现（可开关） |
@@ -154,7 +154,7 @@ $env:JAVA_HOME = 'D:\AndroidToolchain\jdk17'
    这也正是引擎采用"约 5 秒重试预算"而不是单次精确开火的原因 —— 抖动会被预算吸收。
 3. **没有自动更新**。商店不接受，只能手动安装新 APK。
 4. `退票` 接口已移植到网络层但**未接入界面** —— 避免误触发出会真实改变报名状态的操作。
-5. 未在真机上验证过。已完成的验证是：编译通过、12 项回归测试通过、APK 结构校验通过。
+5. 未在真机上验证过。已完成的验证是：编译通过、19 项回归测试通过、APK 结构校验通过。
    真机需重点验证：4G/5G 下校方接口可达性与那个硬编码微信 UA 是否被区别对待。
 
 ## 目录结构
@@ -164,14 +164,19 @@ android/app/src/main/java/com/chd/academicsniper/
 ├── SniperApp.kt              Application, 持有全局容器
 ├── SniperService.kt          挂机前台服务(保活 + 常驻通知)
 ├── MainActivity.kt           edge-to-edge + 通知权限 + 微信分享导入 Token
+├── TokenLoginActivity.kt     WebView 校园统一认证登录, 取出 JWT
 ├── core/                     业务核心(与桌面版 src/ 一一对应)
+│   ├── AppContainer.kt       手工装配(不用 DI 框架, 便于单测)
 │   ├── ChdApi.kt             网络层(含 ActivityApi 接口, 便于单测桩化)
 │   ├── Models.kt             Activity / UserProfile(JSONObject 包装)
 │   ├── ConfigStore.kt        配置(对应 config.json)
 │   ├── AuthManager.kt        身份校验(对应 auth.js)
 │   ├── TimeSynchronizer.kt   时钟对齐(对应 timeSync.js)
 │   ├── SniperEngine.kt       抢票引擎(对应 sniper.js)
+│   ├── SniperTask.kt         任务快照与事件
 │   ├── SniperCoordinator.kt  任务表 + 合规闸门(对应 webServer 的 snipe 路由)
+│   ├── GrabGate.kt           抢票窗口合规判定(纯函数, 有单测钉住语义)
+│   ├── CardAction.kt         卡片按钮判定(纯函数, 有单测钉住分支顺序)
 │   ├── ActivityCache.kt      活动缓存(对应 activityCache.js)
 │   ├── RegistrationService.kt 票夹与检票(对应 my-tickets / ticket-status)
 │   ├── Classification.kt     学分/校区/时段/状态(纯函数, 便于单测)
@@ -181,10 +186,11 @@ android/app/src/main/java/com/chd/academicsniper/
 ── ui/
     ├── App.kt                自适应导航壳(底部栏/侧边栏切换)
     ├── AppViewModel.kt       界面状态中枢
+    ├── LoginBus.kt           登录结果在 Activity 与 ViewModel 间回传
     ├── adaptive/WindowSize.kt 断点、限宽、insets 工具
     ├── theme/                主题(浅色/深色/中文行高)
     ├── components/Common.kt  徽章、筛选芯片、信息行
     └── screens/              五个页面
 android/app/src/test/java/com/chd/academicsniper/
-└── EngineRegressionTest.kt   桌面版 41 项断言的 Kotlin 移植(12 个测试方法)
+└── EngineRegressionTest.kt   桌面版 66 项断言的 Kotlin 移植(19 个测试方法)
 ```

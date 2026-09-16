@@ -50,18 +50,15 @@ class SniperCoordinator(
 
     /**
      * 抢票窗口合规校验(闸门)。
+     *
+     * 判定本身在 [GrabGate] 这个纯函数里(可单测); 这里只负责把 config 里的
+     * 测试开关喂进去。入队([startTasks])与立即强发([instantGrab])走的都是这一个闸门 ——
+     * 曾经因为界面与业务层各写一份判断, 出现过"界面置灰但接口能提交"的缺陷。
+     *
      * @return 通过返回 null; 否则返回可直接展示给用户的中文原因
      */
-    fun grabWindowError(activity: Activity?): String? {
-        if (activity == null) return null
-        // 测试开关: 放行已截止活动, 用于联调抢票链路
-        if (config.allowGrabAfterDeadline) return null
-        val end = activity.ticketEndMs ?: return null   // 校方未给截止时间 → 不做限制
-        if (System.currentTimeMillis() >= end) {
-            return "抢票已截止（校方截止时间 ${activity.ticketEnd.orEmpty()}），校方通道已关闭，无法抢票或捡漏"
-        }
-        return null
-    }
+    fun grabWindowError(activity: Activity?): String? =
+        GrabGate.error(activity, config.allowGrabAfterDeadline)
 
     data class Rejected(val id: String, val name: String, val reason: String)
     data class StartOutcome(val started: List<String>, val rejected: List<Rejected>, val error: String?)
@@ -186,8 +183,14 @@ class SniperCoordinator(
     }
 
     /**
-     * 立即强行提交单次抢票(捡漏/手动测试)。
+     * 立即强行提交单次抢票 —— 对应桌面版抢票控制台任务卡上的「⚡ 立即测试单发」
+     * 与挂机大厅的「立即抢票」(桌面版 `/api/snipe/instant`)。
+     *
      * 同样要过合规闸门 —— 否则"界面置灰"可被绕过, 发出注定失败的无效请求。
+     * 闸门由 [GrabGate] 统一实现, 因此:
+     *   · 测试开关关闭 → 已截止活动在这里被拦下, 且**一个请求都不会发出**;
+     *   · 测试开关开启 → 放行, 可以拿历史活动联调整条抢票链路。
+     * 拿不到活动详情时放行(fail-open), 与桌面版一致: 那是网络问题, 不等于通道关闭。
      */
     suspend fun instantGrab(activityId: String, profile: UserProfile): InstantResult {
         if (activityId.isBlank()) return InstantResult(false, "缺少目标活动 ID", null)

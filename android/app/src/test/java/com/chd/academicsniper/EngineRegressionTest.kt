@@ -8,6 +8,7 @@ import com.chd.academicsniper.core.CardActions
 import com.chd.academicsniper.core.ChdApi
 import com.chd.academicsniper.core.Classification
 import com.chd.academicsniper.core.CreditKey
+import com.chd.academicsniper.core.GrabGate
 import com.chd.academicsniper.core.SniperEngine
 import com.chd.academicsniper.core.SniperSettings
 import com.chd.academicsniper.core.TimeSynchronizer
@@ -17,8 +18,10 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -559,5 +562,122 @@ class EngineRegressionTest {
         assertTrue(Classification.statusMatches("活动未开始", Classification.Status.GrabNotStarted))
         assertFalse(Classification.statusMatches("活动未开始", Classification.Status.Expired))
         assertTrue(Classification.statusMatches("全部", Classification.Status.Expired))
+    }
+
+    // ---------------- 10. 立即测试单发(双端功能对齐) ----------------
+
+    @Test
+    fun grabGateHonoursTestSwitchForInstantFire() {
+        val now = System.currentTimeMillis()
+        val ended = act(ticketStartMs = now - 7200_000, ticketEndMs = now - 3600_000)
+
+        // 开关关闭: 立即强发必须先被拦下, 且一个请求都不发
+        // (桌面版这里返回 409, 手机端返回同样的中文原因)
+        val blocked = GrabGate.error(ended, allowAfterDeadline = false)
+        assertNotNull("★回归: 测试开关关闭时, 已截止活动不得立即强发", blocked)
+        assertTrue(
+            "拒绝原因可直接展示给用户(实际: $blocked)",
+            blocked!!.startsWith(GrabGate.REASON_PREFIX)
+        )
+
+        // 开关开启: 必须放行 —— 否则「立即测试单发」点了也只会报错,
+        // 与之前那个"参数设置里开了开关, 活动还是加不进去"是同一类缺陷。
+        assertNull(
+            "★新增: 测试开关开启时已截止活动允许立即测试单发",
+            GrabGate.error(ended, allowAfterDeadline = true)
+        )
+
+        // 正常窗口不受测试开关影响
+        assertNull(
+            "窗口期内始终放行",
+            GrabGate.error(act(ticketStartMs = now - 1000, ticketEndMs = now + 3600_000), false)
+        )
+        // 校方未给截止时间 → 不限制, 绝不能误伤正常抢票
+        assertNull("缺 academicTicketEndtime → 不限制", GrabGate.error(act(ticketStartMs = now - 1000), false))
+        // 详情拿不到 → 放行(fail-open), 与桌面版一致: 那是网络问题, 不等于通道关闭
+        assertNull("详情不可得 → 放行", GrabGate.error(null, allowAfterDeadline = false))
+    }
+
+    /**
+     * 结构性地守住"双端功能对齐"。
+     *
+     * 桌面版抢票控制台的任务卡上有「⚡ 立即测试单发」, 手机端一度只有「移出挂机」——
+     * 用户就是照着桌面版来找这个按钮的。这段断言直接扫源码, 避免它被删掉或失去连线。
+     * 之所以不用 Compose UI 测试: 那需要 instrumentation(Robolectric/emulator),
+     * 而本工程刻意保持零第三方运行时依赖。
+     */
+    @Test
+    fun instantTestFireButtonExistsOnBothPlatforms() {
+        val mobile = findUp("src/main/java/com/chd/academicsniper/ui/screens/SniperScreen.kt")
+            ?: findUp("app/src/main/java/com/chd/academicsniper/ui/screens/SniperScreen.kt")
+        assertNotNull("找不到 SniperScreen.kt, 该断言本身失效", mobile)
+        val kt = mobile!!.readText()
+
+        assertTrue("★回归: 挂机任务卡必须有「立即测试单发」按钮", kt.contains("立即测试单发"))
+        assertTrue(
+            "★按钮不能只是画出来, 必须真的接到 vm.instantGrab",
+            kt.contains("onInstant = { vm.instantGrab(")
+        )
+        assertTrue("TaskCard 必须暴露 onInstant 回调", kt.contains("onInstant: () -> Unit"))
+        assertTrue(
+            "★操作按钮必须用 FlowRow 换行: 横屏分栏只有半栏宽, 叠加字体放大后会溢出",
+            kt.contains("FlowRow(")
+        )
+
+        // 桌面版是这条功能的参照物; 能定位到源码时顺带校验两端文案一致,
+        // 定位不到(单独构建 Android 模块)则跳过, 不让测试无故失败。
+        findUp("web/index.html")?.let { web ->
+            assertTrue(
+                "★桌面版同样要有这个按钮, 两端文案应一致",
+                web.readText().contains("立即测试单发")
+            )
+        }
+    }
+
+    /**
+     * 「立即测试单发」必须与入队共用同一个合规闸门, 并且真的把测试开关喂进去。
+     *
+     * 这里防的正是前两次缺陷的形态: 界面与业务层各写一份判断(→"界面置灰但接口能提交"),
+     * 或把开关硬编码掉(→ 开关无效, 或闸门形同虚设)。
+     * 之所以用源码断言而不是构造对象来测: ConfigStore / ActivityCache 都依赖
+     * android.content.Context, 在纯 JVM 单测里造不出来 —— 为可测性把它们抽象成接口
+     * 会牵动十几个文件, 而这是个无法在真机上回归的改动, 收益不抵风险。
+     */
+    @Test
+    fun instantPathSharesTheComplianceGate() {
+        val coord = findUp("src/main/java/com/chd/academicsniper/core/SniperCoordinator.kt")
+            ?: findUp("app/src/main/java/com/chd/academicsniper/core/SniperCoordinator.kt")
+        assertNotNull("找不到 SniperCoordinator.kt, 该断言本身失效", coord)
+        val src = coord!!.readText()
+
+        assertTrue(
+            "★闸门必须委托给纯函数 GrabGate, 而不是自己再写一份判断",
+            src.contains("GrabGate.error(activity, config.allowGrabAfterDeadline)")
+        )
+
+        // 调用点(排除函数定义本身)至少两处: 入队 startTasks + 立即强发 instantGrab
+        val callSites = src.lines().filter {
+            it.contains("grabWindowError(") && !it.contains("fun grabWindowError")
+        }
+        assertTrue(
+            "★立即强发与入队都必须过闸门(实际调用点 ${callSites.size} 处)",
+            callSites.size >= 2
+        )
+        assertTrue(
+            "★立即强发那条路径必须在闸门里(config.allowGrabAfterDeadline 不得被硬编码)",
+            src.contains("grabWindowError(act)")
+        )
+    }
+
+    /** 从测试工作目录(android/app)逐级向上找源码文件, 兼容在不同目录下执行 Gradle */
+    private fun findUp(relPath: String): File? {
+        val normalized = relPath.replace('/', File.separatorChar)
+        var dir: File? = File(System.getProperty("user.dir") ?: ".")
+        while (dir != null) {
+            val f = File(dir, normalized)
+            if (f.isFile) return f
+            dir = dir.parentFile
+        }
+        return null
     }
 }
