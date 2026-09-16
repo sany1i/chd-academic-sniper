@@ -7,7 +7,7 @@
 > 本仓库同时包含安卓原生版，可直接装到手机上挂机抢票：校园统一身份认证登录、
 > 前台服务保活、深色模式，以及手机竖屏 / 横屏 / 平板 / 大字体自适应。
 >
-> - 安装包：`dist\android\CHD_Academic_Sniper_Android_v1.0.6_release.apk`
+> - 安装包：`dist\android\CHD_Academic_Sniper_Android_v1.0.7_release.apk`
 > - 详细说明：[`android/README.md`](android/README.md)
 > - 双端功能对齐，仅「应用内自动更新」未移植（桌面版该功能也按要求默认隐藏）
 

@@ -1,5 +1,6 @@
 package com.chd.academicsniper.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,9 +15,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -42,6 +46,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -55,6 +60,7 @@ import com.chd.academicsniper.core.Activity
 import com.chd.academicsniper.core.CardAction
 import com.chd.academicsniper.core.CardActions
 import com.chd.academicsniper.core.Classification
+import com.chd.academicsniper.core.CreditKey
 import com.chd.academicsniper.core.TimeUtil
 import com.chd.academicsniper.core.campusGroup
 import com.chd.academicsniper.core.credit
@@ -76,6 +82,7 @@ import com.chd.academicsniper.ui.components.InfoRow
 import com.chd.academicsniper.ui.components.InspectBadge
 import com.chd.academicsniper.ui.components.StatusBadge
 import com.chd.academicsniper.ui.components.VotesBadge
+import kotlinx.coroutines.launch
 
 private val CATEGORY_FILTERS = listOf(
     "" to "全部",
@@ -92,6 +99,9 @@ fun HallScreen(vm: AppViewModel) {
         mutableStateOf(widthClass != WidthSizeClass.Compact)
     }
     var detailOf by remember { mutableStateOf<Activity?>(null) }
+    /** 活动列表的滚动状态: 展开筛选面板后要把内容滚回顶部(见下面的折叠按钮) */
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize()) {
         // ---------------- 未登录引导横幅 ----------------
@@ -156,7 +166,13 @@ fun HallScreen(vm: AppViewModel) {
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = { filtersExpanded = !filtersExpanded }) {
+            TextButton(onClick = {
+                filtersExpanded = !filtersExpanded
+                // 筛选面板是插进列表顶部的一项: 展开时若停在下方, 面板出现在"视口上方",
+                // 用户会以为按钮没反应 —— 所以顺手把列表滚回顶部。
+                // 加载中列表尚未挂载, animateScrollToItem 会抛异常, 忽略即可。
+                scope.launch { runCatching { gridState.animateScrollToItem(0) } }
+            }) {
                 Icon(
                     if (filtersExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                     contentDescription = null
@@ -172,106 +188,66 @@ fun HallScreen(vm: AppViewModel) {
             )
         }
 
-        if (filtersExpanded) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-            ) {
-                FilterChipGroup(
-                    label = "分类",
-                    options = CATEGORY_FILTERS.map { it.first },
-                    selected = vm.categoryFilter,
-                    onSelect = { vm.categoryFilter = it; vm.page = 1 },
-                    displayName = { v -> CATEGORY_FILTERS.first { it.first == v }.second }
-                )
-                FilterChipGroup(
-                    label = "校区",
-                    options = Classification.CAMPUS_FILTERS,
-                    selected = vm.campusFilter,
-                    onSelect = { vm.campusFilter = it; vm.page = 1 },
-                    displayName = { v ->
-                        when (v) {
-                            Classification.CAMPUS_SOUTH -> "南校区全部"
-                            Classification.CAMPUS_UNKNOWN -> "未标注/线上"
-                            Classification.CAMPUS_WEISHUI -> "北区·渭水"
-                            Classification.CAMPUS_EAST -> "南区·东院"
-                            Classification.CAMPUS_WEST -> "南区·西院"
-                            Classification.CAMPUS_NORTH -> "南区·北院(本部)"
-                            else -> v
-                        }
-                    }
-                )
-                FilterChipGroup(
-                    label = "状态",
-                    options = Classification.STATUS_FILTERS,
-                    selected = vm.statusFilter,
-                    onSelect = { vm.statusFilter = it; vm.page = 1 }
-                )
-                FilterChipGroup(
-                    label = "认定学分",
-                    options = listOf("全部", "学术学分", "科创实践学分"),
-                    selected = vm.creditFilter,
-                    onSelect = { vm.creditFilter = it; vm.page = 1 },
-                    displayName = { v ->
-                        when (v) {
-                            "学术学分" -> "🎓 学术学分"
-                            "科创实践学分" -> " 科创实践学分"
-                            else -> v
-                        }
-                    }
-                )
-                FilterChipGroup(
-                    label = "活动时段",
-                    options = Classification.PERIOD_FILTERS,
-                    selected = vm.periodFilter,
-                    onSelect = { vm.periodFilter = it; vm.page = 1 }
-                )
-            }
-        }
-
         HorizontalDivider(Modifier.padding(top = 8.dp))
 
         // ---------------- 活动列表 ----------------
+        //
+        // ★ 结构要点: 筛选面板**不在**这个滚动容器之外, 而是作为"整行表头"进入同一个
+        //   滚动容器(见下面 item(span = maxLineSpan) 那一段)。
+        //
+        //   原因: 手机屏幕根本放不下 5 组筛选 —— 光"校区"那 7 个按钮在一行里就要折 3 行,
+        //   五组合计约 500~600dp。之前它挂在列表上方的固定区域里, 超出部分会被**直接裁掉、
+        //   且无法滑动**, 小屏用户就"看不到全部筛选按钮"。
+        //   放进列表后: 一路下滑即可看全, 任何屏幕尺寸都不会被裁, 也不需要嵌套滚动。
         Box(Modifier.fillMaxSize()) {
-            when {
-                vm.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (vm.loading) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-
-                vm.filtered.isEmpty() -> Column(Modifier.fillMaxSize()) {
-                    // 缓存错误要如实说明原因, 而不是显示误导性的"暂无活动"
-                    vm.cacheError?.let {
-                        EmptyHint("活动数据获取失败：$it")
-                    } ?: EmptyHint(
-                        if (vm.activities.isEmpty()) "暂无活动数据，点击右上角刷新试试"
-                        else "没有符合当前筛选条件的活动"
-                    )
-                }
-
-                else -> LazyVerticalGrid(
+            } else {
+                LazyVerticalGrid(
                     columns = GridCells.Fixed(gridColumnsFor(widthClass)),
+                    state = gridState,
                     contentPadding = PaddingValues(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(vm.pageItems, key = { it.id }) { act ->
-                        ActivityCard(
-                            activity = act,
-                            queued = vm.coordinator.isRunning(act.id),
-                            allowTestQueue = vm.allowGrabAfterDeadline,
-                            onDetail = { detailOf = act },
-                            onQueue = { vm.startTasks(listOf(act.id)) },
-                            onUnqueue = { vm.stopTask(act.id) },
-                            onInstant = { vm.instantGrab(act.id, act.name) },
-                            onRefreshVotes = { vm.refreshVotes(act.id, act.name) }
-                        )
+                    if (filtersExpanded) {
+                        item(key = "filter-panel", span = { GridItemSpan(maxLineSpan) }) {
+                            FilterPanel(vm)
+                        }
+                    }
+
+                    if (vm.filtered.isEmpty()) {
+                        // 空态也留在同一个滚动容器里 —— 否则"筛过头"之后就再也看不到筛选面板,
+                        // 条件再也调不回来。
+                        item(key = "empty-state", span = { GridItemSpan(maxLineSpan) }) {
+                            // 缓存错误要如实说明原因, 而不是显示误导性的"暂无活动"
+                            vm.cacheError?.let {
+                                EmptyHint("活动数据获取失败：$it")
+                            } ?: EmptyHint(
+                                if (vm.activities.isEmpty()) "暂无活动数据，点击上方「更新」试试"
+                                else "没有符合当前筛选条件的活动"
+                            )
+                        }
+                    } else {
+                        items(vm.pageItems, key = { it.id }) { act ->
+                            ActivityCard(
+                                activity = act,
+                                queued = vm.coordinator.isRunning(act.id),
+                                allowTestQueue = vm.allowGrabAfterDeadline,
+                                onDetail = { detailOf = act },
+                                onQueue = { vm.startTasks(listOf(act.id)) },
+                                onUnqueue = { vm.stopTask(act.id) },
+                                onInstant = { vm.instantGrab(act.id, act.name) },
+                                onRefreshVotes = { vm.refreshVotes(act.id, act.name) }
+                            )
+                        }
                     }
                 }
             }
         }
-
         // ---------------- 分页 ----------------
         if (vm.filtered.isNotEmpty()) {
             PaginationBar(vm)
@@ -280,6 +256,86 @@ fun HallScreen(vm: AppViewModel) {
 
     detailOf?.let { act ->
         ActivityDetailDialog(activity = act, onDismiss = { detailOf = null })
+    }
+}
+/**
+ * 五组筛选芯片(分类 / 校区 / 状态 / 认定学分 / 活动时段)。
+ *
+ * 为什么单独抽成一个 composable: 它现在挂在活动列表的滚动容器里(见 HallScreen 里那段注释),
+ * 留在主流程里会让 HallScreen 难以阅读。
+ *
+ * 加了个浅色底板: 面板在列表里与其他活动卡片同处一个滚动流, 没有边界会分不清
+ * "这是筛选面板"还是"这是某张卡片的附属内容"。
+ *
+ * 学分那组用 [CreditKey] 里的图标而不是写死 emoji —— 写死的那次图标丢过
+ * (源码里只剩一个前导空格), 现在图标只有一处来源。
+ */
+@Composable
+private fun FilterPanel(vm: AppViewModel) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                RoundedCornerShape(12.dp)
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        FilterChipGroup(
+            label = "分类",
+            options = CATEGORY_FILTERS.map { it.first },
+            selected = vm.categoryFilter,
+            onSelect = { vm.categoryFilter = it; vm.page = 1 },
+            displayName = { v -> CATEGORY_FILTERS.first { it.first == v }.second }
+        )
+        FilterChipGroup(
+            label = "校区",
+            options = Classification.CAMPUS_FILTERS,
+            selected = vm.campusFilter,
+            onSelect = { vm.campusFilter = it; vm.page = 1 },
+            displayName = { v ->
+                when (v) {
+                    Classification.CAMPUS_SOUTH -> "南校区全部"
+                    Classification.CAMPUS_UNKNOWN -> "未标注/线上"
+                    Classification.CAMPUS_WEISHUI -> "北区·渭水"
+                    Classification.CAMPUS_EAST -> "南区·东院"
+                    Classification.CAMPUS_WEST -> "南区·西院"
+                    Classification.CAMPUS_NORTH -> "南区·北院(本部)"
+                    else -> v
+                }
+            }
+        )
+        FilterChipGroup(
+            label = "状态",
+            options = Classification.STATUS_FILTERS,
+            selected = vm.statusFilter,
+            onSelect = { vm.statusFilter = it; vm.page = 1 }
+        )
+        FilterChipGroup(
+            label = "认定学分",
+            options = listOf("全部", CreditKey.Academic.key, CreditKey.Practice.key),
+            selected = vm.creditFilter,
+            onSelect = { vm.creditFilter = it; vm.page = 1 },
+            displayName = { v ->
+                when (v) {
+                    CreditKey.Academic.key -> "${CreditKey.Academic.icon} ${CreditKey.Academic.label}"
+                    CreditKey.Practice.key -> "${CreditKey.Practice.icon} ${CreditKey.Practice.label}"
+                    else -> v
+                }
+            }
+        )
+        FilterChipGroup(
+            label = "活动时段",
+            options = Classification.PERIOD_FILTERS,
+            selected = vm.periodFilter,
+            onSelect = { vm.periodFilter = it; vm.page = 1 }
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = "面板随列表一起滚动，继续上滑可看到后面几组条件",
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

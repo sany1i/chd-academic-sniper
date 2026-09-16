@@ -892,6 +892,35 @@ class EngineRegressionTest {
         assertTrue("★校准必须走多样本 TimeSynchronizer.sync (即 syncTime())", body.contains("syncTime()"))
     }
 
+    /**
+     * ★回归: 小屏上「筛选与分类」展不开、也滑不动, 看不到全部筛选按钮。
+     *
+     * 根因是**布局挂错了地方**: 5 组筛选("校区"那 7 个按钮一行就要折 3 行)合计约
+     * 500~600dp, 而它当时挂在活动列表**上方**的固定区域里 —— 超出屏幕的部分被直接裁掉,
+     * 且那个区域不是滚动容器, 所以怎么滑都看不到。
+     *
+     * 修法: 把筛选面板作为"整行表头"放进活动列表这个滚动容器(以及空态), 于是
+     * 一路下滑即可看全, 任何屏幕尺寸都不会被裁, 也不需要嵌套滚动。
+     */
+    @Test
+    fun filterPanelScrollsWithTheList() {
+        val f = findUp("src/main/java/com/chd/academicsniper/ui/screens/HallScreen.kt")
+            ?: findUp("app/src/main/java/com/chd/academicsniper/ui/screens/HallScreen.kt")
+        assertNotNull("找不到 HallScreen.kt, 该断言本身失效", f)
+        val src = f!!.readText()
+
+        assertTrue(
+            "★回归: 筛选面板必须是活动列表滚动容器里的一项(不能挂回列表上方的固定区域)",
+            src.contains("item(key = \"filter-panel\"")
+        )
+        assertTrue("筛选面板必须整行跨列", src.contains("GridItemSpan(maxLineSpan)"))
+        assertTrue("面板内容应抽成独立的 FilterPanel", src.contains("private fun FilterPanel("))
+        assertTrue(
+            "★空态也必须留在同一个滚动容器里 —— 否则「筛过头」之后就再也看不到筛选面板, 调不回来",
+            src.contains("item(key = \"empty-state\"")
+        )
+    }
+
     /** 从测试工作目录(android/app)逐级向上找源码文件, 兼容在不同目录下执行 Gradle */
     private fun findUp(relPath: String): File? {
         val normalized = relPath.replace('/', File.separatorChar)

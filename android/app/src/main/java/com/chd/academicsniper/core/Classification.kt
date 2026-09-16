@@ -15,7 +15,9 @@ package com.chd.academicsniper.core
 /** 学分归属。key 用中文原串, 以便与界面筛选按钮的取值直接对应 */
 enum class CreditKey(val key: String, val label: String, val shortName: String, val icon: String) {
     Academic("学术学分", "学术学分", "学术学分", "🎓"),
-    Practice("科创实践学分", "科创实践学分", "科创实践", ""),
+    // icon 曾经丢失(空串) → 手机端徽章只显示"科创实践"、没有图标(桌面版是 💡),
+    // 用转义写死, 免得再被工具链吃掉
+    Practice("科创实践学分", "科创实践学分", "科创实践", "\uD83D\uDCA1"),
     Other("其他", "通用活动", "其他", "📌")
 }
 
