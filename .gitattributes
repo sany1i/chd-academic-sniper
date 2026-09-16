@@ -5,6 +5,10 @@
 # 默认: 源码统一以 LF 存储, 检出时按平台处理
 * text=auto
 
+# 本文件自身也用 LF, 否则每次 git 操作都会刷 "LF will be replaced by CRLF" 警告
+.gitattributes text eol=lf
+.gitignore     text eol=lf
+
 # ---------- 必须强制 CRLF ----------
 # 这些 bat 由 make_release.js 生成, 内部明文要求 CRLF:
 # "Windows Bat - 必须严格使用 CRLF 换行符以防 CMD 乱码解析"。
