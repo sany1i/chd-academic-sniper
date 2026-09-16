@@ -1,0 +1,39 @@
+# ============================================================
+#  .gitattributes · 统一换行符与二进制标记
+# ============================================================
+
+# 默认: 源码统一以 LF 存储, 检出时按平台处理
+* text=auto
+
+# ---------- 必须强制 CRLF ----------
+# 这些 bat 由 make_release.js 生成, 内部明文要求 CRLF:
+# "Windows Bat - 必须严格使用 CRLF 换行符以防 CMD 乱码解析"。
+# 若不在此声明, 在 Linux/macOS 上克隆(或 autocrlf=input)会得到 LF 版本,
+# 双击运行时 CMD 可能把标签/命令解析错乱。
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# ---------- 纯文本源码: 恒为 LF ----------
+*.js   text eol=lf
+*.mjs  text eol=lf
+*.json text eol=lf
+*.md   text eol=lf
+*.yml  text eol=lf
+*.html text eol=lf
+*.css  text eol=lf
+*.ps1  text eol=crlf
+
+# ---------- 二进制: 不做任何换行符转换 ----------
+*.zip binary
+*.exe binary
+*.ico binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.woff binary
+*.woff2 binary
+
+# 中文文档在 GitHub 上按文本渲染, 便于 diff 与审查
+*.md   diff
+*.txt  text eol=crlf
