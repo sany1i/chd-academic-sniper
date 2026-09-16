@@ -15,6 +15,9 @@ import com.chd.academicsniper.core.TimeSynchronizer
 import com.chd.academicsniper.core.UserProfile
 import com.chd.academicsniper.core.VotesLabel
 import com.chd.academicsniper.core.VotesLabels
+import com.chd.academicsniper.core.republished
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -794,6 +797,66 @@ class EngineRegressionTest {
 
         assertTrue("★VotesBadge 的分支判定必须来自纯函数 VotesLabels", body.contains("VotesLabels.of("))
         assertTrue("★回归: VotesBadge 必须渲染数字(v.text), 不能只渲染标签", body.contains("v.text"))
+    }
+
+    /**
+     * ★回归: 「查余票」点了之后卡片上的余票/总票纹丝不动 —— 根因在 Compose 的状态判定,
+     * 不在网络, 也不在缓存。
+     *
+     * 链路: `ActivityCache` 是**原地修改**行对象的(`updateRowFromDetail` 直接改 json),
+     * ViewModel 把缓存视图赋给 `mutableStateOf<List<Activity>>`。Compose 用 structural
+     * equality 判断"状态有没有变", 而 `Activity` 原先按 id 重写了 equals —— 于是
+     * 「查余票」之后重新赋值的列表与旧列表**相等** → 判定为无变化 → 不重组 → 数字不动。
+     *
+     * 这里直接观察快照状态的通知, 把"发布方式"这件事钉死。用 Compose 快照 API 而不是
+     * instrumented 测试: 状态机制是纯 Kotlin 的, 不需要设备(本工程也不引 Robolectric)。
+     */
+    @Test
+    fun publishedActivitiesNotifyComposeState() {
+        val o = JSONObject().apply {
+            put("id", "1")
+            put("academicName", "探针活动")
+            put("academicVotes", 80)
+            put("academicTicketStarttime", "2026-1-1 0:0:0")
+        }
+        val row = Activity(o)
+
+        // ① 相等语义: 同 id 的两个实例必须**不相等**(身份相等)。
+        //    若这里退回按 id 的 equals, 下面第 ③ 步的发布就永远通知不到 Compose。
+        assertFalse("★回归: 同 id 的新实例不得与原实例相等", row == Activity(o))
+
+        // ② republished(): 只换外壳, 共享同一个 JSONObject(零拷贝、零 JSON 解析)
+        val published = listOf(row).republished()
+        assertTrue("republished 必须产出新实例", published[0] !== row)
+        assertTrue("新实例与原实例不相等", published[0] != row)
+        published[0].remainingVotes = 7
+        assertEquals("共享同一 JSONObject: 两边写读要一致", 7, row.remainingVotes)
+
+        // ③ 端到端: 原地改余票 → 发布 → 观察 Compose 状态有没有收到通知
+        val state = mutableStateOf(listOf(row))
+        var notifications = 0
+        val handle = Snapshot.registerApplyObserver { changed, _ ->
+            if (changed.contains(state)) notifications++
+        }
+
+        // 缺陷形态: 改了余票, 但发布的还是同一批实例
+        row.remainingVotes = 3
+        state.value = listOf(row)
+        Snapshot.sendApplyNotifications()
+        assertEquals(
+            "★缺陷形态: 原样发布同一批实例 → 状态观察者收不到通知(这就是在线余票不刷新的根因)",
+            0, notifications
+        )
+
+        // 修复后: 换成新外壳再发布
+        row.remainingVotes = 9
+        state.value = listOf(row).republished()
+        Snapshot.sendApplyNotifications()
+        handle.dispose()
+        assertEquals(
+            "★修复: 发布新实例必须通知到 Compose, 余票才会立刻上屏",
+            1, notifications
+        )
     }
 
     /** 从测试工作目录(android/app)逐级向上找源码文件, 兼容在不同目录下执行 Gradle */

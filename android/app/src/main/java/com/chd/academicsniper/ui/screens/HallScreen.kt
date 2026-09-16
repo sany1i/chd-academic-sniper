@@ -467,17 +467,34 @@ private fun ActivityCard(
             HorizontalDivider()
             Spacer(Modifier.height(8.dp))
 
-            // 操作行: 右对齐。用 FlowRow 而不是 Row —— 窄屏 + 大字体下两个按钮会溢出,
-            // 折行总比把按钮压扁或把文字截断强。
+            // 底栏排版: 两行, 每行两个元素, 一律「左边数据/主操作, 右边次要动作」。
+            // 之前是「查余票 + 抢票按钮」右对齐挤一行, 下面再来一行「余票徽章 …… 详情」,
+            // 两行的对齐方式还不一样(一个右对齐、一个两端对齐) —— 四样东西看上去就是乱的。
+            //
+            //   行一 · 票数: [状态标签 + 余票/总票]  ……  [查余票]   ← 刷新紧挨它刷新的数据
+            //   行二 · 操作: [抢票动作]              ……  [专家与活动详情]
+            //
+            // 两行都用 FlowRow + SpaceBetween: 放得下时左右分列; 大字体折行时各自独占一行
+            // 且都靠左, 既不溢出也不会被压扁。
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                VotesBadge(activity)
                 AssistChip(
                     onClick = onRefreshVotes,
                     label = { Text("🔄 查余票", fontSize = 12.sp) }
                 )
+            }
+
+            Spacer(Modifier.height(4.dp))
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 ActionButton(
                     activity = activity,
                     queued = queued,
@@ -486,18 +503,6 @@ private fun ActivityCard(
                     onUnqueue = onUnqueue,
                     onInstant = onInstant
                 )
-            }
-
-            // 详情行: 「专家与活动详情」按钮原本孤零零挂在右边, 左边一直空着 ——
-            // 正好把「余票 / 总票」放这儿(桌面版是把数字塞在底栏的余票徽章里,
-            // 手机底栏还要放两个按钮, 挤不下)。
-            // 用 SpaceBetween: 一行时徽章靠左、详情按钮靠右; 大字体折行时各占一行, 不溢出。
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                VotesBadge(activity)
                 TextButton(onClick = onDetail) {
                     Text("📖 专家与活动详情", fontSize = 12.sp)
                 }

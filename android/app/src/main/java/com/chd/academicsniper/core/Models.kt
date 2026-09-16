@@ -120,8 +120,20 @@ class Activity(val json: JSONObject) {
     fun toJson(): JSONObject = json
 
     override fun toString(): String = "Activity($id, $name)"
-    override fun equals(other: Any?): Boolean = other is Activity && other.id == id
-    override fun hashCode(): Int = id.hashCode()
+
+    // ️ 刻意**不**重写 equals / hashCode —— 这里用的是"身份相等"。
+    //
+    // 原先按 id 重写过 equals, 结果踩了一个很隐蔽的坑:
+    //   ActivityCache 是**原地修改**行对象的(`updateRowFromDetail` 直接改 json),
+    //   而 ViewModel 把缓存视图赋给 `mutableStateOf<List<Activity>>`。Compose 用
+    //   structural equality 判断"状态有没有变", 于是「查余票」拿到新余票后重新赋值的
+    //   列表与旧列表**相等** → 判定为无变化 → 不重组 → 卡片上的余票永远停在旧值
+    //   (用户实测反馈: 点了查余票, 前面的余票/总票纹丝不动)。
+    //   实测确认: 连"内容相同但身份不同的新实例"也通知不到 Compose。
+    //
+    // 改用身份相等后, 只要发布的是新实例(见 ActivityExt.republished), Compose 就一定
+    // 看得到变化。需要按 id 查找的地方一律显式写 `it.id == id`
+    // (ActivityCache / RegistrationService / HallScreen 都是这么写的)。
 
     companion object {
         fun listOf(array: JSONArray): List<Activity> =

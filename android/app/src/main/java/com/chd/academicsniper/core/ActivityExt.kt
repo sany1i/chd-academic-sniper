@@ -75,3 +75,14 @@ val Activity.searchHaystack: String
     get() = listOf(
         name, theme, lecturer, organizer, code, address, area, phone
     ).joinToString(" ") { it.orEmpty() }.lowercase()
+
+/**
+ * 把一批缓存行发布成**新的包装实例**(共享同一个 JSONObject, 零拷贝、零解析开销)。
+ *
+ * 为什么必须有这一步:
+ *   `Activity` 是身份相等(见 Models.kt 的说明), 而 `ActivityCache` 是**原地修改**行对象的
+ *   (`updateRowFromDetail` 直接把新余票写进 json)。若把同一批实例原样发布给
+ *   `mutableStateOf`, Compose 判定"列表没变化" → 不重组 → 界面上的余票永远停在旧值。
+ *   换一层外壳成本极低(只是分配 450 个小对象), 却能让状态真正发生变化。
+ */
+fun List<Activity>.republished(): List<Activity> = map { Activity(it.json) }

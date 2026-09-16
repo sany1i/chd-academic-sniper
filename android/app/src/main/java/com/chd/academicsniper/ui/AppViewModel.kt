@@ -19,6 +19,7 @@ import com.chd.academicsniper.core.campusGroup
 import com.chd.academicsniper.core.credit
 import com.chd.academicsniper.core.displayVotes
 import com.chd.academicsniper.core.period
+import com.chd.academicsniper.core.republished
 import com.chd.academicsniper.core.searchHaystack
 import com.chd.academicsniper.core.status
 import com.chd.academicsniper.core.votesCapacity
@@ -169,7 +170,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun applyView(view: com.chd.academicsniper.core.ActivityCache.CacheView) {
-        activities = view.rows
+        // republished(): 缓存行是**原地修改**的(「查余票」直接把新余票写进同一个 json),
+        // 而 Activity 是身份相等 —— 原样发布同一批实例的话, Compose 会判定列表没变化,
+        // 新余票就上不了屏。换一层外壳即可让状态真正发生变化, 见 ActivityExt.republished。
+        activities = view.rows.republished()
         totalCount = view.total
         cacheSavedAt = view.savedAt
         syncing = view.syncing
