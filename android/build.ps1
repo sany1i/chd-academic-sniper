@@ -97,10 +97,42 @@ if ($code -ne 0) {
 # 汇报产物
 Write-Host ""
 Write-Host "--------------------------------------------------------"
-Write-Host " 产物"
+Write-Host " 构建产物（Gradle 标准路径）"
 Write-Host "--------------------------------------------------------"
-Get-ChildItem (Join-Path $appDir 'build\outputs\apk') -Recurse -Filter *.apk -ErrorAction SilentlyContinue |
-    ForEach-Object { Write-Host ("  {0,-20} {1,7:N2} MB" -f $_.Name, ($_.Length / 1MB)) }
+$apkDirs = @('release', 'debug') | ForEach-Object { Join-Path $appDir "build\outputs\apk\$_" }
+Get-ChildItem $apkDirs -Filter *.apk -ErrorAction SilentlyContinue |
+    ForEach-Object { Write-Host ("  {0,-24} {1,7:N2} MB   {2}" -f $_.Name, ($_.Length / 1MB), $_.FullName) }
+
+# ---- 导出到 dist\android\：构建目录可能被清理，这里留一份稳定的成品 ----
+# 需要版本来命名；直接从 build.gradle.kts 里读 versionName，避免两处各写一份而漂移。
+$verLine = Select-String -Path (Join-Path $appDir 'build.gradle.kts') -Pattern 'versionName\s*=\s*"([^"]+)"' |
+    Select-Object -First 1
+$ver = if ($verLine) { $verLine.Matches[0].Groups[1].Value } else { 'unknown' }
+
+$exportDir = Join-Path (Split-Path $projectRoot -Parent) 'dist\android'
+if (Test-Path $exportDir) {
+    New-Item -ItemType Directory -Path $exportDir -Force | Out-Null
+    $exported = @()
+    foreach ($v in @('release', 'debug')) {
+        $src = Join-Path $appDir "build\outputs\apk\$v\app-$v.apk"
+        if (Test-Path $src) {
+            $dst = Join-Path $exportDir "CHD_Academic_Sniper_Android_v${ver}_$v.apk"
+            Copy-Item $src $dst -Force
+            $exported += $dst
+        }
+    }
+    if ($exported.Count -gt 0) {
+        Write-Host ""
+        Write-Host "--------------------------------------------------------"
+        Write-Host " ★ 可直接传到手机安装的成品（构建目录被清理也不会丢）"
+        Write-Host "--------------------------------------------------------"
+        $exported | ForEach-Object {
+            Write-Host ("  {0,7:N2} MB   {1}" -f ((Get-Item $_).Length / 1MB), $_)
+        }
+        Write-Host ""
+        Write-Host "  安装：把上面 release 那个传到手机 → 点击安装（需允许「未知来源」）"
+    }
+}
 
 $testXml = Join-Path $appDir 'build\test-results\testDebugUnitTest\TEST-com.chd.academicsniper.EngineRegressionTest.xml'
 if (Test-Path $testXml) {
