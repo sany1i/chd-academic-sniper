@@ -859,6 +859,39 @@ class EngineRegressionTest {
         )
     }
 
+    /**
+     * 双端功能对齐守卫: 桌面版右上角有「📡 测试连接」(重新探测延迟 + 刷新时钟偏移),
+     * 手机端此前**只有一行状态文字、没有任何可点入口** —— 校准只在启动时和开火前自动发生,
+     * 用户换了网络想手动重测一次时无从下手(照着桌面版找按钮也找不到)。
+     *
+     * 这是同类问题第三次出现(先是没有「立即测试单发」, 后是没有时钟校准入口),
+     * 所以每补一个入口就配一条源码守卫。
+     */
+    @Test
+    fun mobileHasClockCalibrationEntry() {
+        val screen = findUp("src/main/java/com/chd/academicsniper/ui/screens/SniperScreen.kt")
+            ?: findUp("app/src/main/java/com/chd/academicsniper/ui/screens/SniperScreen.kt")
+        val vm = findUp("src/main/java/com/chd/academicsniper/ui/AppViewModel.kt")
+            ?: findUp("app/src/main/java/com/chd/academicsniper/ui/AppViewModel.kt")
+        assertNotNull("找不到 SniperScreen.kt, 该断言本身失效", screen)
+        assertNotNull("找不到 AppViewModel.kt, 该断言本身失效", vm)
+        val screenSrc = screen!!.readText()
+        val vmSrc = vm!!.readText()
+
+        assertTrue(
+            "★回归: 抢票控制台必须有可点的时钟校准按钮(桌面版「📡 测试连接」的对应入口)",
+            screenSrc.contains("vm.calibrateClock()")
+        )
+        assertTrue("按钮要暴露校准中状态, 避免连点", screenSrc.contains("vm.calibrating"))
+
+        assertTrue("★ViewModel 必须实现 calibrateClock()", vmSrc.contains("fun calibrateClock()"))
+        // 手动校准必须走**多样本** syncTime(), 而不是单次 ping:
+        // 单次探测的相位误差(HTTP Date 头只有秒精度)正是 v1.2.6 修掉的那个 500ms 偏小问题,
+        // 而校准结果直接影响开火时刻。
+        val body = vmSrc.substringAfter("fun calibrateClock()").substringBefore("\n    fun ")
+        assertTrue("★校准必须走多样本 TimeSynchronizer.sync (即 syncTime())", body.contains("syncTime()"))
+    }
+
     /** 从测试工作目录(android/app)逐级向上找源码文件, 兼容在不同目录下执行 Gradle */
     private fun findUp(relPath: String): File? {
         val normalized = relPath.replace('/', File.separatorChar)

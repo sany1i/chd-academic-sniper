@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -116,9 +117,12 @@ fun VotesBadge(activity: Activity, modifier: Modifier = Modifier) {
 
     Row(
         modifier = modifier
-            .background(bg, RoundedCornerShape(6.dp))
-            .border(1.dp, fg.copy(alpha = 0.22f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            // 与 AssistChip 同高(32dp): 徽章和「查余票」按钮在同一行左右相对,
+            // 高度不一致就会显得"又扁又对不齐" —— 之前正是这个问题。
+            .heightIn(min = 32.dp)
+            .background(bg, RoundedCornerShape(8.dp))
+            .border(1.dp, fg.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {

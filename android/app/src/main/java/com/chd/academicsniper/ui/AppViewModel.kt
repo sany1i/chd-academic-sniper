@@ -152,6 +152,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var clockOffsetMs by mutableStateOf(0L)
         private set
 
+    /** 手动「📡 校准」是否正在进行 —— 按钮期间显示"校准中…"并禁用, 避免连点 */
+    var calibrating by mutableStateOf(false)
+        private set
+
     init {
         container.coordinator.onTasksChanged = { refreshTasks() }
         container.coordinator.onEvent = { lastEvent = it }
@@ -244,6 +248,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 clockText = "离线模式"
                 toast = e.message ?: "连接失败"
+            }
+        }
+    }
+
+    /**
+     * 手动校准时钟 —— 抢票控制台顶栏的「📡 校准」按钮。
+     *
+     * 与桌面版右上角「📡 测试连接」是同一个入口(都只为了把延迟/偏移刷新到最新),
+     * 但这里刻意走**多样本**校准 `TimeSynchronizer.sync()` 而不是 `testConnection()`
+     * 的单次 ping: 单次探测的相位误差(HTTP Date 头只有秒精度)正是 v1.2.6 修掉的
+     * 那个 500ms 偏小问题, 而校准结果直接影响开火时刻, 不适合用单样本。
+     *
+     * 抢票任务运行期间时钟已冻结 —— syncTime 会只测量不写入, 不会平移开火时刻;
+     * 这一点与桌面版"倒计时期间只刷新延迟、不打乱已对好的时间"完全一致。
+     */
+    fun calibrateClock() {
+        viewModelScope.launch {
+            calibrating = true
+            val res = syncTime()
+            calibrating = false
+            toast = if (res.synced) {
+                val sign = if (res.clockOffset >= 0) "+" else ""
+                if (res.applied) "时钟已校准：偏移 $sign${res.clockOffset}ms（RTT ${res.rtt}ms）"
+                // 冻结期间只测量: 明确告诉用户"这次没有改动正在用的偏移", 免得他以为没生效
+                else "已重新测量：偏移 $sign${res.clockOffset}ms，但抢票进行中，本次不写入（不影响已对好的开火时刻）"
+            } else {
+                "校准失败：${res.error ?: "网络不可达"}（仍按本机时间倒计时）"
             }
         }
     }

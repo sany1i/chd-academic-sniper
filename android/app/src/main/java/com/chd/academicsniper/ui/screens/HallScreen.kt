@@ -467,15 +467,18 @@ private fun ActivityCard(
             HorizontalDivider()
             Spacer(Modifier.height(8.dp))
 
-            // 底栏排版: 两行, 每行两个元素, 一律「左边数据/主操作, 右边次要动作」。
-            // 之前是「查余票 + 抢票按钮」右对齐挤一行, 下面再来一行「余票徽章 …… 详情」,
-            // 两行的对齐方式还不一样(一个右对齐、一个两端对齐) —— 四样东西看上去就是乱的。
+            // 底栏排版: 两行两列 —— 左列是「数据与次要入口」, 右列是「两个动作按钮」。
             //
-            //   行一 · 票数: [状态标签 + 余票/总票]  ……  [查余票]   ← 刷新紧挨它刷新的数据
-            //   行二 · 操作: [抢票动作]              ……  [专家与活动详情]
+            //   [状态标签 + 余票/总票]          [🔄 查余票]
+            //   [📖 专家与活动详情]             [抢票动作]
             //
-            // 两行都用 FlowRow + SpaceBetween: 放得下时左右分列; 大字体折行时各自独占一行
-            // 且都靠左, 既不溢出也不会被压扁。
+            // 右侧一列上下都是按钮且都靠右对齐, 左侧一列都是信息与次要入口且都靠左对齐,
+            // 这样才成"列"。之前把抢票动作放在左、详情放在右, 两列的元素是交错的, 看着乱。
+            //
+            // 用 FlowRow + SpaceBetween 而不是 Row: 放得下时左右分列; 系统字体放大到极限时
+            // 会折行(各自独占一行), 不会像 Row 那样把内容压扁或直接截断。
+            // 行内两个元素高度也对齐: 徽章 minHeight 与 AssistChip 同为 32dp,
+            // 详情(TextButton)与抢票按钮同为 40dp。
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -484,7 +487,7 @@ private fun ActivityCard(
                 VotesBadge(activity)
                 AssistChip(
                     onClick = onRefreshVotes,
-                    label = { Text("🔄 查余票", fontSize = 12.sp) }
+                    label = { Text("\uD83D\uDD04 查余票", fontSize = 12.sp) }
                 )
             }
 
@@ -495,6 +498,16 @@ private fun ActivityCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                // 左对齐意图: TextButton 默认左右各 12dp 内边距, 文字会缩进到比徽章右 12dp 处,
+                // 左列看起来就没对齐。把起始内边距去掉, 让它的文字与徽章的左边缘齐平。
+                TextButton(
+                    onClick = onDetail,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        start = 0.dp, end = 12.dp, top = 8.dp, bottom = 8.dp
+                    )
+                ) {
+                    Text("\uD83D\uDCD6 专家与活动详情", fontSize = 12.sp)
+                }
                 ActionButton(
                     activity = activity,
                     queued = queued,
@@ -503,9 +516,6 @@ private fun ActivityCard(
                     onUnqueue = onUnqueue,
                     onInstant = onInstant
                 )
-                TextButton(onClick = onDetail) {
-                    Text("📖 专家与活动详情", fontSize = 12.sp)
-                }
             }
         }
     }

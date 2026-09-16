@@ -64,9 +64,27 @@ fun SniperScreen(vm: AppViewModel) {
                 Text("时钟校准", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(vm.clockText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
+            // 「📡 校准」= 桌面版右上角「📡 测试连接」的对应入口。
+            // 之前手机端只有状态文字、没有任何可点的入口 —— 校准只在启动时和开火前自动发生,
+            // 用户想手动重测一次(比如换了网络、或顶栏显示"使用本地时钟")时无从下手。
+            OutlinedButton(
+                onClick = { vm.calibrateClock() },
+                enabled = !vm.calibrating,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    horizontal = 12.dp, vertical = 6.dp
+                )
+            ) {
+                Text(if (vm.calibrating) "校准中…" else "📡 校准", fontSize = 12.sp)
+            }
             if (vm.tasks.isNotEmpty()) {
-                OutlinedButton(onClick = { vm.stopAllTasks() }) {
-                    Text("全部终止", fontSize = 13.sp)
+                Spacer(Modifier.width(6.dp))
+                OutlinedButton(
+                    onClick = { vm.stopAllTasks() },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        horizontal = 12.dp, vertical = 6.dp
+                    )
+                ) {
+                    Text("全部终止", fontSize = 12.sp)
                 }
             }
         }
