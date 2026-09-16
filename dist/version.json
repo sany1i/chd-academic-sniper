@@ -1,15 +1,15 @@
 {
-  "version": "1.2.6",
-  "publishedAt": "2026-09-16T14:11:45.562Z",
-  "notes": "时钟偏移精度修复（Date 头秒截断 +500ms 补偿、改取多样本均值）、「更新」与「获取所有活动」拆分、余票徽章按状态分支显示 与 已截止活动测试开关",
+  "version": "1.2.7",
+  "publishedAt": "2026-09-16T14:24:44.168Z",
+  "notes": "修复「允许对已截止活动挂机」开关开了却无效的缺陷（分支顺序） —— 双端",
   "update": {
-    "name": "CHD_Academic_Sniper_v1.2.6_Update.zip",
-    "size": 179037,
-    "sha256": "f6460228fe025d5ffef089d49c94c8b2edb393cb3150134d183807bc779a3249"
+    "name": "CHD_Academic_Sniper_v1.2.7_Update.zip",
+    "size": 180737,
+    "sha256": "db0f6d1795ed4c8a551de87e2b498dea3945818a5fc075b8a62b683a8f14f148"
   },
   "full": {
-    "name": "CHD_Academic_Sniper_v1.2.6_Portable.zip",
-    "size": 34851707,
-    "sha256": "97e1427f815faf110eeb907725cae1b5d83357ebd7b7b085716326f85fc9f9f4"
+    "name": "CHD_Academic_Sniper_v1.2.7_Portable.zip",
+    "size": 34853407,
+    "sha256": "106ff0baa7e851e8127410426e250de689617a17780f3a50ccaac922b876bfd5"
   }
 }

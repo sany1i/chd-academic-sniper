@@ -50,7 +50,7 @@ fun SettingsScreen(vm: AppViewModel) {
     var baseUrl by remember { mutableStateOf(cfg.baseUrl) }
     var keepAwake by remember { mutableStateOf(cfg.keepScreenOnWhileSniping) }
     var foreground by remember { mutableStateOf(cfg.foregroundService) }
-    var allowGrabAfterDeadline by remember { mutableStateOf(cfg.allowGrabAfterDeadline) }
+    var allowGrabAfterDeadline by remember { mutableStateOf(vm.allowGrabAfterDeadline) }
 
     Column(
         modifier = Modifier
@@ -252,19 +252,27 @@ fun SettingsScreen(vm: AppViewModel) {
                 label = "允许对已截止活动挂机",
                 desc = "关闭时：抢票仅允许在合法放票窗口期内进行，截止后校方通道已关闭，" +
                     "无论是否有退票回流余票都无法提交，继续冲刺只会产生无效请求。" +
-                    "开启后：活动大厅里「抢票已截止」的活动会变成可点的「加入测试队列」，" +
-                    "用来联调抢票链路（开火 → 判定结果 → 重试 → 收尾）。测完请关掉。",
+                    "开启后：活动大厅里「活动已结束 / 抢票截止 / 活动进行中」的活动都会变成" +
+                    "「🧪 加入测试队列」可点击，用来联调抢票链路（开火 → 判定结果 → 重试 → 收尾）。测完请关掉。",
                 checked = allowGrabAfterDeadline,
-                onCheckedChange = { allowGrabAfterDeadline = it }
+                onCheckedChange = {
+                    allowGrabAfterDeadline = it
+                    // 立即写入并让活动大厅重组, 否则卡片按钮不会更新
+                    vm.updateAllowGrabAfterDeadline(it)
+                }
             )
             Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = {
-                    cfg.allowGrabAfterDeadline = allowGrabAfterDeadline
-                    vm.toast = if (allowGrabAfterDeadline) "已开启测试模式：已截止活动可加入队列" else "已关闭测试模式"
+            Text(
+                text = if (vm.allowGrabAfterDeadline) {
+                    "✅ 当前已开启：回到【活动大厅】即可看到已截止活动的按钮变成「🧪 加入测试队列」。"
+                } else {
+                    "当前关闭：已截止活动仍显示为禁用状态（合规口径）。"
                 },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("保存测试开关") }
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = if (vm.allowGrabAfterDeadline) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         // ---------------- 通知与保活 ----------------

@@ -441,6 +441,51 @@ async function testAllowGrabAfterDeadline() {
   }
 }
 
+// ---------- 9. 活动卡片按钮的分支顺序（结构性回归） ----------
+
+async function testCardActionOrdering() {
+  console.log('\n【9】活动卡片按钮的分支顺序（"开关开了却无效"缺陷的回归）\n');
+
+  // 这个缺陷的表现是"参数设置里开了「允许对已截止活动挂机」，但活动还是加不进去"。
+  // 根因: 历史活动**同时**满足 isActFinished 与 isGrabEnded, 而测试模式的放行
+  //       原先只写在 isGrabEnded 分支里, 被排在更前面的 isActFinished 抢先拦截并置灰。
+  // 这类"分支顺序"缺陷用肉眼看代码很难发现, 因此在源码层面把顺序钉死。
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const htmlPath = path.resolve(process.cwd(), 'web/index.html');
+  const html = fs.readFileSync(htmlPath, 'utf-8');
+
+  const startIdx = html.indexOf("let actionBtn = '';");
+  check('能定位到卡片按钮判定链', startIdx >= 0);
+  if (startIdx < 0) return;
+  const chainEnd = html.indexOf('} else if (!isNaN(tGrabStart) && now < tGrabStart) {', startIdx);
+  check('判定链边界可识别', chainEnd > startIdx);
+  if (chainEnd <= startIdx) return;
+  const chain = html.slice(startIdx, chainEnd);
+
+  // 注意: 读文件时读不到 emoji(会被过滤), 所以只比对 ASCII/中文部分
+  const testBranch = chain.indexOf('allowGrabAfterDeadline && (isActFinished || isGrabEnded || isActOngoing)');
+  const finishedBranch = chain.indexOf('} else if (isActFinished) {');
+  const grabEndedBranch = chain.indexOf('} else if (isGrabEnded) {');
+
+  check('测试模式分支存在', testBranch >= 0, `位置 ${testBranch}`);
+  check('已结束分支存在', finishedBranch >= 0, `位置 ${finishedBranch}`);
+  check('抢票截止分支存在', grabEndedBranch >= 0, `位置 ${grabEndedBranch}`);
+  check('★回归: 测试模式必须排在「已结束」之前', testBranch >= 0 && finishedBranch > testBranch,
+    `测试模式@${testBranch} vs 已结束@${finishedBranch}`);
+  check('★回归: 测试模式必须排在「抢票截止」之前', testBranch >= 0 && grabEndedBranch > testBranch,
+    `测试模式@${testBranch} vs 抢票截止@${grabEndedBranch}`);
+  check('★回归: 队列中的活动优先显示"移出挂机"', chain.indexOf('if (isQueued) {') < testBranch);
+
+  // 设置页的这个开关必须真的提交给后端, 否则开了也只是界面自娱自乐
+  check('★回归: 参数设置里存在该开关的表单项', html.includes('id="cfg-allowGrabAfterDeadline"'));
+  check('★回归: saveSettings 会把该开关提交给 /api/config',
+    /allowGrabAfterDeadline:\s*document\.getElementById\('cfg-allowGrabAfterDeadline'\)\.checked/.test(html));
+  check('★回归: 保存设置后会重渲染活动卡片(否则按钮不会刷新)',
+    /await loadConfig\(\);\s*\n\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(allActivities\.length > 0\) renderActivityListView\(\);/.test(html)
+    || html.includes('if (allActivities.length > 0) renderActivityListView();'));
+}
+
 async function main() {
   console.log('========================================================');
   console.log(' 回归测试: 抢票结果语义 + 时钟校准');
@@ -454,6 +499,7 @@ async function main() {
   await testOffsetEstimator();
   await testDateTruncationCompensation();
   await testAllowGrabAfterDeadline();
+  await testCardActionOrdering();
 
   console.log('\n========================================================');
   console.log(` 结果: ${pass} 通过, ${fail} 失败`);

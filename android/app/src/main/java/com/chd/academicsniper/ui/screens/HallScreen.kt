@@ -51,12 +51,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chd.academicsniper.core.Activity
+import com.chd.academicsniper.core.CardAction
+import com.chd.academicsniper.core.CardActions
 import com.chd.academicsniper.core.Classification
 import com.chd.academicsniper.core.TimeUtil
 import com.chd.academicsniper.core.campusGroup
 import com.chd.academicsniper.core.credit
 import com.chd.academicsniper.core.displayVotes
 import com.chd.academicsniper.core.isGrabEnded
+import com.chd.academicsniper.core.isGrabWindowOpen
 import com.chd.academicsniper.core.isSoldOut
 import com.chd.academicsniper.core.isGrabNotStarted
 import com.chd.academicsniper.core.status
@@ -255,7 +258,7 @@ fun HallScreen(vm: AppViewModel) {
                         ActivityCard(
                             activity = act,
                             queued = vm.coordinator.isRunning(act.id),
-                            allowTestQueue = vm.config.allowGrabAfterDeadline,
+                            allowTestQueue = vm.allowGrabAfterDeadline,
                             onDetail = { detailOf = act },
                             onQueue = { vm.startTasks(listOf(act.id)) },
                             onUnqueue = { vm.stopTask(act.id) },
@@ -477,11 +480,8 @@ private fun ActivityCard(
                         label = { Text("查余票", fontSize = 12.sp) }
                     )
                     ActionButton(
-                        finished = finished,
-                        grabEnded = grabEnded,
-                        grabNotStarted = grabNotStarted,
+                        activity = activity,
                         queued = queued,
-                        soldOut = activity.isSoldOut,
                         allowTestQueue = allowTestQueue,
                         onQueue = onQueue,
                         onUnqueue = onUnqueue,
@@ -498,38 +498,52 @@ private fun ActivityCard(
 }
 
 /**
- * 操作按钮按活动的时间生命周期自适应 —— 与桌面版 v1.2.3 的六态逻辑逐条对齐。
- * 关键点: 抢票截止后无论是否还有退票回流余票, 一律禁用 —— 校方通道已关闭。
- * 例外: 开启「允许对已截止活动挂机（测试）」后, 已截止的活动变为可点击的「加入测试队列」。
+ * 操作按钮按活动的时间生命周期自适应 —— 与桌面版 v1.2.3 的六态逻辑对齐。
+ *
+ * ⚠️ 判定顺序很关键: 测试模式的放行必须在 isActFinished **之前**。
+ *    踩过的坑: 原先只在 grabEnded 分支里放行, 但历史活动**同时**满足 finished,
+ *    会被 finished 分支先拦下并置灰 —— 于是开关看起来完全无效。
+ *    凡是"通道已关闭"的禁用态, 都要在测试模式下越过。
  */
 @Composable
 private fun ActionButton(
-    finished: Boolean,
-    grabEnded: Boolean,
-    grabNotStarted: Boolean,
+    activity: Activity,
     queued: Boolean,
-    soldOut: Boolean,
     allowTestQueue: Boolean,
     onQueue: () -> Unit,
     onUnqueue: () -> Unit,
     onInstant: () -> Unit
 ) {
-    when {
-        queued -> Button(onClick = onUnqueue) { Text("移出挂机", fontSize = 12.sp) }
+    // 判定逻辑放在 core/CardActions.of() 这个纯函数里 —— 它有单测把分支顺序钉死。
+    // 之所以要抽出来: 这里曾出过"开关开了却毫无作用"的缺陷, 根因就是分支顺序
+    // (测试模式的放行被排在了 finished 之后, 而历史活动同时满足两者)。
+    val finished = activity.isFinished()
+    val grabEnded = activity.isGrabEnded()
+    val grabNotStarted = activity.isGrabNotStarted()
+    val inWindow = activity.isGrabWindowOpen()
+    val ongoing = !finished && !grabNotStarted && !grabEnded
 
-        finished -> OutlinedButton(onClick = {}, enabled = false) { Text("活动已结束", fontSize = 12.sp) }
+    val action = CardActions.of(
+        queued = queued,
+        finished = finished,
+        grabEnded = grabEnded,
+        ongoing = ongoing,
+        grabNotStarted = grabNotStarted,
+        inWindow = inWindow,
+        soldOut = activity.isSoldOut,
+        allowTestQueue = allowTestQueue
+    )
 
-        grabEnded -> if (allowTestQueue) {
-            OutlinedButton(onClick = onQueue) { Text(" 加入测试队列", fontSize = 12.sp) }
-        } else {
-            OutlinedButton(onClick = {}, enabled = false) { Text("抢票已截止", fontSize = 12.sp) }
-        }
-
-        grabNotStarted -> Button(onClick = onQueue) { Text("预约抢票", fontSize = 12.sp) }
-
-        soldOut -> Button(onClick = onQueue) { Text("挂机捡漏", fontSize = 12.sp) }
-
-        else -> Button(onClick = onInstant) { Text("立即抢票", fontSize = 12.sp) }
+    when (action) {
+        CardAction.Unqueue -> Button(onClick = onUnqueue) { Text("移出挂机", fontSize = 12.sp) }
+        CardAction.TestQueue -> OutlinedButton(onClick = onQueue) { Text("🧪 加入测试队列", fontSize = 12.sp) }
+        CardAction.Finished -> OutlinedButton(onClick = {}, enabled = false) { Text("活动已结束", fontSize = 12.sp) }
+        CardAction.GrabEnded -> OutlinedButton(onClick = {}, enabled = false) { Text("抢票已截止", fontSize = 12.sp) }
+        CardAction.Ongoing -> OutlinedButton(onClick = {}, enabled = false) { Text("活动进行中", fontSize = 12.sp) }
+        CardAction.ScheduleGrab -> Button(onClick = onQueue) { Text("预约抢票", fontSize = 12.sp) }
+        CardAction.InstantGrab -> Button(onClick = onInstant) { Text("立即抢票", fontSize = 12.sp) }
+        CardAction.LeakGrab -> Button(onClick = onQueue) { Text("挂机捡漏", fontSize = 12.sp) }
+        CardAction.None -> Unit
     }
 }
 

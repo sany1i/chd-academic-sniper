@@ -121,6 +121,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var tasks by mutableStateOf<List<SniperTask>>(emptyList())
         private set
 
+    /**
+     * 测试开关「允许对已截止活动挂机」的界面可见状态。
+     *
+     * 为什么要在 ViewModel 里再存一份: ConfigStore 是 SharedPreferences 的普通包装,
+     * **不是 Compose 可观察状态** —— 直接读 vm.config.xxx 的话, 用户在设置页改了开关
+     * 也不会触发活动大厅重组, 卡片按钮仍是旧的禁用态, 看起来就像"开了也没用"。
+     */
+    var allowGrabAfterDeadline by mutableStateOf(container.config.allowGrabAfterDeadline)
+        private set
+
+    fun updateAllowGrabAfterDeadline(enabled: Boolean) {
+        container.config.allowGrabAfterDeadline = enabled
+        allowGrabAfterDeadline = enabled      // 触发重组, 卡片按钮立即更新
+    }
+
     /** 最新一条引擎事件, 供控制台日志区展示 */
     var lastEvent by mutableStateOf<com.chd.academicsniper.core.SniperEvent?>(null)
         private set

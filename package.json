@@ -1,6 +1,6 @@
 {
   "name": "chd-academic-sniper",
-  "version": "1.2.6",
+  "version": "1.2.7",
   "description": "长安大学学术活动自动化抢票助手",
   "main": "index.js",
   "type": "module",

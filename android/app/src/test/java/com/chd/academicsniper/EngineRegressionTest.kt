@@ -3,6 +3,8 @@ package com.chd.academicsniper
 import com.chd.academicsniper.core.Activity
 import com.chd.academicsniper.core.ActivityApi
 import com.chd.academicsniper.core.ApiResponse
+import com.chd.academicsniper.core.CardAction
+import com.chd.academicsniper.core.CardActions
 import com.chd.academicsniper.core.ChdApi
 import com.chd.academicsniper.core.Classification
 import com.chd.academicsniper.core.CreditKey
@@ -307,6 +309,108 @@ class EngineRegressionTest {
     }
 
     // ---------------- 7. 测试开关: 允许对已截止活动挂机 ----------------
+
+    // ---------------- 9. 卡片按钮的分支顺序（曾出现"开关开了却无效"的缺陷） ----------------
+
+    @Test
+    fun cardActionOrderingPutsTestModeFirst() {
+        // ★ 这是那个真实缺陷的回归用例:
+        //   历史活动**同时**满足 finished 与 grabEnded。若把测试模式的放行写在
+        //   grabEnded 分支里, 会被排在更前面的 finished 分支抢先拦截并置灰,
+        //   表现就是"参数设置里开了开关, 但活动还是加不进去"。
+        val historicalFinished = CardActions.of(
+            queued = false, finished = true, grabEnded = true, ongoing = false,
+            grabNotStarted = false, inWindow = false, soldOut = false,
+            allowTestQueue = true
+        )
+        assertEquals(
+            "★回归: 测试模式必须越过「已结束」的禁用态",
+            CardAction.TestQueue, historicalFinished
+        )
+        assertTrue("测试队列按钮可点击", CardActions.isEnabled(historicalFinished))
+
+        // 三个"通道已关闭"的禁用态都要能被越过
+        for (finished in listOf(true, false)) {
+            for (grabEnded in listOf(true, false)) {
+                for (ongoing in listOf(true, false)) {
+                    if (!finished && !grabEnded && !ongoing) continue
+                    assertEquals(
+                        "★回归: 测试模式越过所有禁用态 (finished=$finished grabEnded=$grabEnded ongoing=$ongoing)",
+                        CardAction.TestQueue,
+                        CardActions.of(
+                            queued = false, finished = finished, grabEnded = grabEnded,
+                            ongoing = ongoing, grabNotStarted = false, inWindow = false,
+                            soldOut = false, allowTestQueue = true
+                        )
+                    )
+                }
+            }
+        }
+
+        // 关闭开关时必须回到原来的禁用态 —— 测试开关不能把合规闸门的界面表现也改掉
+        assertEquals(
+            "★回归: 关闭测试模式时, 已结束活动仍是禁用态",
+            CardAction.Finished,
+            CardActions.of(
+                queued = false, finished = true, grabEnded = true, ongoing = false,
+                grabNotStarted = false, inWindow = false, soldOut = false,
+                allowTestQueue = false
+            )
+        )
+        assertEquals(
+            "★回归: 关闭测试模式时, 仅抢票截止的活动仍是禁用态",
+            CardAction.GrabEnded,
+            CardActions.of(
+                queued = false, finished = false, grabEnded = true, ongoing = false,
+                grabNotStarted = false, inWindow = false, soldOut = false,
+                allowTestQueue = false
+            )
+        )
+
+        // 已在队列时优先显示"移出挂机"(即使是测试模式)
+        assertEquals(
+            CardAction.Unqueue,
+            CardActions.of(
+                queued = true, finished = true, grabEnded = true, ongoing = false,
+                grabNotStarted = false, inWindow = false, soldOut = false,
+                allowTestQueue = true
+            )
+        )
+
+        // 正常路径不受测试开关影响
+        assertEquals(
+            "预约抢票(未开始)",
+            CardAction.ScheduleGrab,
+            CardActions.of(
+                queued = false, finished = false, grabEnded = false, ongoing = false,
+                grabNotStarted = true, inWindow = false, soldOut = false, allowTestQueue = true
+            )
+        )
+        assertEquals(
+            "立即抢票(窗口内有票)",
+            CardAction.InstantGrab,
+            CardActions.of(
+                queued = false, finished = false, grabEnded = false, ongoing = false,
+                grabNotStarted = false, inWindow = true, soldOut = false, allowTestQueue = true
+            )
+        )
+        assertEquals(
+            "挂机捡漏(窗口内售罄)",
+            CardAction.LeakGrab,
+            CardActions.of(
+                queued = false, finished = false, grabEnded = false, ongoing = false,
+                grabNotStarted = false, inWindow = true, soldOut = true, allowTestQueue = true
+            )
+        )
+        assertEquals(
+            "缺抢票时间 → 不显示按钮",
+            CardAction.None,
+            CardActions.of(
+                queued = false, finished = false, grabEnded = false, ongoing = false,
+                grabNotStarted = false, inWindow = false, soldOut = false, allowTestQueue = false
+            )
+        )
+    }
 
     @Test
     fun allowGrabAfterDeadlineBypassesGate() = runBlocking {

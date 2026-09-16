@@ -1537,7 +1537,10 @@
         globalConfig = newCfg;
         showToast('✅ 配置保存成功！');
         checkUser();
-        loadConfig();
+        await loadConfig();
+        // 重渲染活动卡片: 像「允许对已截止活动挂机」这类开关会直接决定卡片按钮是
+        // "置灰"还是"可加入", 不重渲染的话用户会以为"开了也没用"(其实只是按钮没刷新)。
+        if (allActivities.length > 0) renderActivityListView();
       } else {
         showToast('❌ 保存失败: ' + res.error);
       }
@@ -2063,29 +2066,30 @@
               ⏹️ 移出挂机
             </button>
           `;
+        } else if (allowGrabAfterDeadline && (isActFinished || isGrabEnded || isActOngoing)) {
+          // ★ 测试模式必须放在最前面判断。
+          //   踩过的坑: 原先只在 isGrabEnded 分支里放行, 但历史活动**同时**满足
+          //   isActFinished, 会被后面那个分支先拦下并置灰 —— 于是开关看起来完全无效。
+          //   结论: 凡是"通道已关闭"的禁用态, 都要在测试模式下越过。
+          actionBtn = `
+            <button class="btn btn-outline btn-card-action" onclick="toggleSnipe('${item.id}')" style="border-color:#f59e0b; color:#b45309;" title="测试模式已开启：该活动已不在合法抢票窗口内，校方会拒绝提交，但可以加入队列用来联调抢票系统（开火 → 判定结果 → 重试 → 收尾）">
+              🧪 加入测试队列
+            </button>
+          `;
         } else if (isActFinished) {
           actionBtn = `
-            <button class="btn btn-outline btn-card-action" disabled style="opacity:0.5; cursor:not-allowed; border-color:#e2e8f0; color:#94a3b8;" title="该学术活动已开展完毕，抢票通道已关闭">
-              🛑 活动已结束
+            <button class="btn btn-outline btn-card-action" disabled style="opacity:0.5; cursor:not-allowed; border-color:#e2e8f0; color:#94a3b8;" title="该学术活动已开展完毕，抢票通道已关闭。若仅为测试抢票系统，可在【参数设置】中开启「允许对已截止活动挂机」">
+               活动已结束
             </button>
           `;
         } else if (isGrabEnded) {
           // 抢票时间之外：已截止！校方通道关闭，无论是否有余票都不能抢。
-          // 例外: 开启「允许对已截止活动挂机（测试）」时放行, 用于联调抢票链路
-          //       —— 平时几乎没有活动处于放票窗口内, 不开这个开关就没法测。
-          if (allowGrabAfterDeadline) {
-            actionBtn = `
-              <button class="btn btn-outline btn-card-action" onclick="toggleSnipe('${item.id}')" style="border-color:#f59e0b; color:#b45309;" title="测试模式已开启：该活动抢票已于 ${escapeHtml(item.academicTicketEndtime || '')} 截止，校方会拒绝提交，但可以加入队列用来联调抢票系统">
-                🧪 加入测试队列
-              </button>
-            `;
-          } else {
-            actionBtn = `
-              <button class="btn btn-outline btn-card-action" disabled style="opacity:0.65; cursor:not-allowed; border-color:#cbd5e1; color:#475569;" title="常规放票已于 ${escapeHtml(item.academicTicketEndtime || '')} 截止，校方已关闭抢票通道，无论是否有余票均无法抢票。若仅为测试抢票系统，可在【参数设置】中开启「允许对已截止活动挂机」">
-                🛑 抢票已截止
-              </button>
-            `;
-          }
+          // (测试模式下走不到这里 —— 上面那条分支已越过所有"通道已关闭"的禁用态)
+          actionBtn = `
+            <button class="btn btn-outline btn-card-action" disabled style="opacity:0.65; cursor:not-allowed; border-color:#cbd5e1; color:#475569;" title="常规放票已于 ${escapeHtml(item.academicTicketEndtime || '')} 截止，校方已关闭抢票通道，无论是否有余票均无法抢票。若仅为测试抢票系统，可在【参数设置】中开启「允许对已截止活动挂机」">
+               抢票已截止
+            </button>
+          `;
         } else if (isActOngoing) {
           actionBtn = `
             <button class="btn btn-outline btn-card-action" disabled style="opacity:0.65; cursor:not-allowed; border-color:#fde68a; color:#b45309;" title="该学术活动正在开展中，抢票通道已关闭">
