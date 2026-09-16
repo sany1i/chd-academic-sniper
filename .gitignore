@@ -1,0 +1,48 @@
+# ============================================================
+#  .gitignore · CHD Academic Sniper
+#  目标: 绝不把个人凭据、本机使用数据与 200MB+ 构建产物推上 GitHub
+# ============================================================
+
+# ---------- 个人凭据与隐私数据(最高优先级) ----------
+# config.json 里存的是本人真实 JWT(含学号), 一旦提交就等于把账号凭证公开
+config.json
+# 活动缓存是本人使用行为记录(457 场活动的抓取快照)
+activity_cache.json
+
+# 任何形态的本地覆盖配置
+config.local.json
+*.local.json
+.env
+.env.*
+
+# ---------- 构建产物与运行时 ----------
+# dist/CHD_Academic_Sniper_Portable 内含 92MB 的 node.exe, 绝不能进仓库
+dist/CHD_Academic_Sniper_Portable/
+# 完整绿色包 33MB, 通过 GitHub Release 分发, 不进 Git 历史
+dist/*_Portable.zip
+dist/_update_build/
+
+# 注意: 下面这两个必须保持"被跟踪", 它们是「检查更新」按钮的工作基础
+#   dist/version.json                  → 版本清单
+#   dist/CHD_Academic_Sniper_v*_Update.zip → 增量更新包(约 150KB)
+!dist/version.json
+!dist/*_Update.zip
+
+# 自动更新机制的运行期目录
+update_staging/
+update_backup/
+update.log
+
+# ---------- 依赖与编辑器 ----------
+node_modules/
+npm-debug.log*
+yarn-error.log*
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+
+# ---------- 其他 ----------
+*.tmp
+*.bak

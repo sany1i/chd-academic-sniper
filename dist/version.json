@@ -1,0 +1,15 @@
+{
+  "version": "1.2.5",
+  "publishedAt": "2026-09-16T12:34:30.542Z",
+  "notes": "一键自动更新（增量更新包 + 版本清单 + 独立替换进程）、抢票窗口期服务端合规闸门、校区归类精度修正 与 压缩包解压散落缺陷修复",
+  "update": {
+    "name": "CHD_Academic_Sniper_v1.2.5_Update.zip",
+    "size": 170317,
+    "sha256": "55dbbd780ccb7b4e71b1d43e58324efe8b157a5d771754841fd323b7fdcb55ce"
+  },
+  "full": {
+    "name": "CHD_Academic_Sniper_v1.2.5_Portable.zip",
+    "size": 34842965,
+    "sha256": "88c9520633bb3dda6818abdc80b47e4165fd8304de7c3f7986f2b81655af415c"
+  }
+}

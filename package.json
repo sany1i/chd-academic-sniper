@@ -1,0 +1,19 @@
+{
+  "name": "chd-academic-sniper",
+  "version": "1.2.5",
+  "description": "长安大学学术活动自动化抢票助手",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "web": "node index.js",
+    "cli": "node index.js --cli",
+    "probe": "node test/probe_rate_limit.js",
+    "test-mock": "node test/run_test.js",
+    "login": "node tools/auto_login.js",
+    "dist": "node tools/make_release.js"
+  },
+  "keywords": ["chd", "academic", "sniper", "ticket"],
+  "author": "Antigravity",
+  "license": "MIT"
+}

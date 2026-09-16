@@ -1,0 +1,349 @@
+/**
+ * 回归测试: 抢票结果语义判定 + 时钟校准写入控制
+ *
+ * 覆盖两个曾经存在真实缺陷的点:
+ *   1) 成功判定: 早期实现 `code == 200 ||` 会把「HTTP 200 + code:500 + 名额已满」
+ *      误报成"抢票成功"并立即跳出重试循环 → 该场抢票必然失败却显示成功。
+ *   2) 时钟校准: 抢票倒计时运行期间若被重新写入 clockOffset, 开火时刻会被平移;
+ *      探测失败时更会被归零, 从而失去校准。
+ *
+ * 用法: node test/engine_regression.js
+ */
+import { SniperEngine } from '../src/sniper.js';
+import { TimeSynchronizer } from '../src/timeSync.js';
+
+let pass = 0;
+let fail = 0;
+
+function check(name, cond, detail = '') {
+  if (cond) {
+    pass++;
+    console.log(`   ✅ ${name}`);
+  } else {
+    fail++;
+    console.log(`   ❌ ${name}${detail ? '  → ' + detail : ''}`);
+  }
+}
+
+// ---------- 1. 结果语义判定（纯函数） ----------
+
+function testClassify() {
+  console.log('\n【1】结果判定 classifyResult()\n');
+
+  const cases = [
+    // [说明, code, msg, 期望]
+    ['真实成功: 200 + 报名成功', 200, '报名成功', 'success'],
+    ['真实成功: 200 + 操作成功', 200, '操作成功', 'success'],
+    ['真实成功: 200 + 无文本', 200, '', 'success'],
+    ['★回归: 200 + 名额已满 不得判成功', 200, '名额已满！', 'final'],
+    ['★回归: 200 + 票数不足 不得判成功', 200, '票数不足', 'final'],
+    ['★回归: 200 + 已报名 不得判成功', 200, '您已报名该活动', 'final'],
+    ['★回归: HTTP 200 + code:500 + 名额已满', 500, '名额已满', 'final'],
+    ['未到时间 → 继续重试', 500, '尚未到抢票时间!', 'retry'],
+    ['服务器繁忙 → 继续重试', 500, '系统繁忙，请稍后再试', 'retry'],
+    ['未知响应 → 继续重试(不误报成功)', 500, '{"foo":"bar"}', 'retry'],
+    ['500 + 报名成功 文本 → 不判成功', 500, '报名成功', 'retry'],
+    ['票空: 已抢完', 500, '已抢完', 'final'],
+    ['票空: 无票', 500, '无票', 'final'],
+    ['时间冲突', 500, '与已报名活动时间冲突', 'final']
+  ];
+
+  for (const [name, code, msg, want] of cases) {
+    const got = SniperEngine.classifyResult(code, msg);
+    check(`${name} → ${want}`, got === want, `实际 ${got}`);
+  }
+}
+
+// ---------- 2. 引擎行为（桩化 API, 无子进程、无真实网络） ----------
+
+function targetsIn(startTimeMs, status, body) {
+  const calls = { n: 0 };
+  const api = {
+    formatClientTime: () => '2026-9-14 19:00:00',
+    submitRegistration: async () => {
+      calls.n++;
+      return { status, data: body };
+    }
+  };
+  return { api, calls };
+}
+
+async function runEngine(label, { status, body, startTimeMs, config }) {
+  const { api, calls } = targetsIn(startTimeMs, status, body);
+  const engine = new SniperEngine({
+    api,
+    timeSync: null, // 本次不需要时钟校准(避免真实网络请求)
+    notifier: { send: async () => {} },
+    config: { advanceMs: 100, intervalMs: 50, maxRetries: 8, concurrency: 2, ...config }
+  });
+
+  const quiet = { log: console.log };
+  console.log = () => {}; // 静音引擎日志, 只保留本测试输出
+  let result;
+  try {
+    result = await engine.start(
+      { id: '9999', academicName: label, academicTicketStarttime: new Date(startTimeMs).toLocaleString('zh-CN') },
+      { id: '1', xm: '测试同学', szxy: '信息工程学院', sznj: '2023' }
+    );
+  } finally {
+    console.log = quiet.log;
+  }
+  return { result, calls };
+}
+
+async function testEngine() {
+  console.log('\n【2】引擎端到端行为（桩化 API，无子进程、无真实网络）\n');
+
+  // 2.1 放票时间已到 + 200/名额已满 → 必须判失败, 且只发一轮(不再无意义重试)
+  {
+    const start = Date.now() - 5000;
+    const { result, calls } = await runEngine('误报成功回归用例', {
+      status: 200,
+      body: { code: 500, msg: '名额已满' },
+      startTimeMs: start
+    });
+    check('★回归: 200 + code:500 + 名额已满 → success=false', result.success === false, JSON.stringify(result));
+    check('★回归: 判定为终局失败后停止重试(runs=concurrency=2)', calls.n === 2, `实际请求数 ${calls.n}`);
+  }
+
+  // 2.2 放票时间已到 + 200/报名成功 → 成功
+  {
+    const start = Date.now() - 5000;
+    const { result, calls } = await runEngine('正常成功用例', {
+      status: 200,
+      body: { code: 200, msg: '报名成功' },
+      startTimeMs: start
+    });
+    check('200 + code:200 + 报名成功 → success=true', result.success === true, JSON.stringify(result));
+    check('成功后立即停止(请求数=并发度)', calls.n === 2, `实际请求数 ${calls.n}`);
+    check('结果消息正确', result.message === '报名成功', result.message);
+  }
+
+  // 2.3 未到时间 → 重试多轮后才成功
+  {
+    const start = Date.now() - 5000;
+    let wave = 0;
+    const api = {
+      formatClientTime: () => '2026-9-14 19:00:00',
+      submitRegistration: async () => {
+        wave++;
+        return wave <= 2
+          ? { status: 200, data: { code: 500, msg: '尚未到抢票时间!' } }
+          : { status: 200, data: { code: 200, msg: '报名成功' } };
+      }
+    };
+    const engine = new SniperEngine({
+      api,
+      timeSync: null,
+      notifier: { send: async () => {} },
+      config: { advanceMs: 100, intervalMs: 20, maxRetries: 8, concurrency: 1 }
+    });
+    const quiet = console.log;
+    console.log = () => {};
+    let result;
+    try {
+      result = await engine.start(
+        { id: '9999', academicName: '重试用例', academicTicketStarttime: new Date(start).toLocaleString('zh-CN') },
+        { id: '1', xm: '测试同学', szxy: '信息工程学院', sznj: '2023' }
+      );
+    } finally {
+      console.log = quiet;
+    }
+    check('未到时间 → 持续重试直至成功', result.success === true, JSON.stringify(result));
+    check('重试轮次符合预期(未到时间2轮+成功1轮=3次请求)', wave === 3, `实际 ${wave}`);
+  }
+}
+
+// ---------- 3. 时钟校准写入控制 ----------
+
+async function testTimeSync() {
+  console.log('\n【3】时钟校准写入控制（apply 开关）\n');
+
+  const fakeApi = {
+    getServerDate: async () => ({ serverTime: Date.now() + 1500, rtt: 20 })
+  };
+  const ts = new TimeSynchronizer(fakeApi);
+
+  const first = await ts.sync(2);
+  check('常规同步会写入偏移', first.synced === true && first.applied === true, JSON.stringify(first));
+  const applied = ts.clockOffset;
+  check('偏移被真正写入(≈+1500ms)', Math.abs(applied - 1500) < 400, `实际 ${applied}`);
+
+  // 模拟"任务运行中"的探测: 只测量不写入
+  const probeOnly = await ts.sync(2, null, { apply: false });
+  check('apply:false → applied=false', probeOnly.applied === false, JSON.stringify(probeOnly));
+  check('★回归: apply:false 不改动 clockOffset', ts.clockOffset === applied, `写入前 ${applied} → 现在 ${ts.clockOffset}`);
+  check('apply:false 仍返回测量值', Math.abs(probeOnly.clockOffset - 1500) < 400, `实际 ${probeOnly.clockOffset}`);
+
+  // 探测全部失败时, apply:false 不得把偏移归零
+  const deadApi = { getServerDate: async () => { throw new Error('模拟网络不可达'); } };
+  const ts2 = new TimeSynchronizer(deadApi);
+  ts2.clockOffset = 777;
+  ts2.synced = true;
+  const failed = await ts2.sync(2, null, { apply: false });
+  check('★回归: 探测失败 + apply:false → 偏移不被归零', ts2.clockOffset === 777 && failed.synced === false, `实际 offset=${ts2.clockOffset}`);
+  const failed2 = await ts2.sync(1, null, { apply: true });
+  check('对照: 探测失败 + apply:true → 按旧行为归零', failed2.synced === false && ts2.clockOffset === 0, `实际 offset=${ts2.clockOffset}`);
+
+  // 冻结(lock): 抢票任务运行期间即使调用方忘了传 apply:false 也不会被写入
+  const ts3 = new TimeSynchronizer(fakeApi);
+  await ts3.sync(1);
+  const baseline = ts3.clockOffset;
+  ts3.lock('测试任务运行中');
+  const lockedRes = await ts3.sync(2); // 注意: 未传 apply:false
+  check('★回归: 冻结期间 sync() 即使未传 apply:false 也不写入', ts3.clockOffset === baseline && lockedRes.applied === false, `实际 offset=${ts3.clockOffset}, applied=${lockedRes.applied}`);
+  check('冻结期间返回 locked 与原因', lockedRes.locked === true && /测试任务运行中/.test(lockedRes.lockReason || ''), JSON.stringify(lockedRes));
+  ts3.unlock();
+  const unlockedRes = await ts3.sync(1);
+  check('解冻后恢复可写入', unlockedRes.applied === true && ts3.clockOffset !== baseline + 12345, `applied=${unlockedRes.applied}`);
+}
+
+async function testLockLifecycle() {
+  console.log('\n【4】时钟冻结生命周期（任务启动冻结 → 结束时解冻）\n');
+
+  const st = {
+    locked: false,
+    lock(r) { this.locked = true; this.reason = r; },
+    unlock() { this.locked = false; },
+    getRemainingMs: t => t - Date.now()
+  };
+
+  const api = { formatClientTime: () => 'x', submitRegistration: async () => ({ status: 200, data: { code: 500, msg: '尚未到抢票时间!' } }) };
+  const engine = new SniperEngine({ api, timeSync: st, notifier: { send: async () => {} }, config: { advanceMs: 100, intervalMs: 50 } });
+
+  const startAt = Date.now() + 60000; // 1 分钟后, 足以让我们在倒计时途中手动终止
+  const quiet = console.log;
+  console.log = () => {};
+  let promise;
+  try {
+    promise = engine.start(
+      { id: '9999', academicName: '冻结生命周期用例', academicTicketStarttime: new Date(startAt).toLocaleString('zh-CN') },
+      { id: '1', xm: '测试同学', szxy: 'x', sznj: '2023' }
+    );
+    await new Promise(r => setTimeout(r, 250));
+    check('任务启动后进入冻结状态', st.locked === true, `locked=${st.locked}`);
+
+    engine.stop(); // 模拟界面点「移出挂机 / 终止全部」
+    const res = await promise;
+    check('★回归: 手动终止后必须解冻时钟', st.locked === false, `locked=${st.locked}`);
+    check('手动终止返回"用户取消"', res.success === false && res.message === '用户取消', JSON.stringify(res));
+  } finally {
+    console.log = quiet;
+  }
+}
+
+// ---------- 5. 抢票窗口合规（截止闸门） ----------
+
+async function testGrabWindow() {
+  console.log('\n【5】抢票窗口合规（截止后不再产生任何请求）\n');
+
+  const fmt = d => `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${d.getMinutes()}:${d.getSeconds()}`;
+  const quiet = console.log;
+
+  // 5.1 启动时窗口已截止 → 直接拒绝启动, 一个请求都不许发
+  {
+    let wave = 0;
+    const api = {
+      formatClientTime: () => '2026-9-16 19:00:00',
+      submitRegistration: async () => { wave++; return { status: 200, data: { code: 200, msg: '报名成功' } }; }
+    };
+    const engine = new SniperEngine({
+      api, timeSync: null, notifier: { send: async () => {} },
+      config: { advanceMs: 100, intervalMs: 10, maxRetries: 5, concurrency: 1 }
+    });
+    console.log = () => {};
+    let err = null;
+    try {
+      await engine.start(
+        {
+          id: '8801',
+          academicName: '已截止用例',
+          academicTicketStarttime: fmt(new Date(Date.now() - 7200_000)),
+          academicTicketEndtime: fmt(new Date(Date.now() - 3600_000))
+        },
+        { id: '1', xm: '测试同学', szxy: '信息工程学院', sznj: '2023' }
+      );
+    } catch (e) { err = e; } finally { console.log = quiet; }
+    check('★回归: 窗口已截止 → 启动被拒绝', err !== null && /抢票已截止/.test(err.message), err ? err.message : '未抛错');
+    check('★回归: 被拒绝时零请求发出', wave === 0, `实际发出 ${wave} 个请求`);
+  }
+
+  // 5.2 冲刺途中撞上截止 → 立刻收手, 不再耗尽 maxRetries
+  {
+    let wave = 0;
+    const api = {
+      formatClientTime: () => '2026-9-16 19:00:00',
+      submitRegistration: async () => { wave++; return { status: 200, data: { code: 500, msg: '尚未到抢票时间!' } }; }
+    };
+    const engine = new SniperEngine({
+      api, timeSync: null, notifier: { send: async () => {} },
+      config: { advanceMs: 100, intervalMs: 60, maxRetries: 60, concurrency: 1 }
+    });
+    console.log = () => {};
+    let result;
+    try {
+      result = await engine.start(
+        {
+          id: '8802',
+          academicName: '冲刺中截止用例',
+          academicTicketStarttime: fmt(new Date(Date.now() - 5000)),
+          academicTicketEndtime: fmt(new Date(Date.now() + 700))
+        },
+        { id: '1', xm: '测试同学', szxy: '信息工程学院', sznj: '2023' }
+      );
+    } finally { console.log = quiet; }
+    check('★回归: 途中截止 → 返回 windowClosed', result.windowClosed === true, JSON.stringify(result));
+    check('★回归: 途中截止 → 提前收手(远少于 maxRetries=60)', wave > 0 && wave < 30, `实际 ${wave} 次请求`);
+    check('途中截止的最终消息说明截止原因', /截止/.test(result.message || ''), result.message);
+  }
+
+  // 5.3 校方未提供截止时间 → 不做限制（向后兼容, 绝不能误伤正常抢票）
+  {
+    let wave = 0;
+    const api = {
+      formatClientTime: () => '2026-9-16 19:00:00',
+      submitRegistration: async () => {
+        wave++;
+        return wave <= 2
+          ? { status: 200, data: { code: 500, msg: '尚未到抢票时间!' } }
+          : { status: 200, data: { code: 200, msg: '报名成功' } };
+      }
+    };
+    const engine = new SniperEngine({
+      api, timeSync: null, notifier: { send: async () => {} },
+      config: { advanceMs: 100, intervalMs: 20, maxRetries: 8, concurrency: 1 }
+    });
+    console.log = () => {};
+    let result;
+    try {
+      result = await engine.start(
+        { id: '8803', academicName: '无截止时间用例', academicTicketStarttime: fmt(new Date(Date.now() - 5000)) },
+        { id: '1', xm: '测试同学', szxy: '信息工程学院', sznj: '2023' }
+      );
+    } finally { console.log = quiet; }
+    check('★回归: 缺 academicTicketEndtime → 不限制, 仍能抢到', result.success === true, JSON.stringify(result));
+    check('缺截止时间时按重试节奏正常冲刺(3 次)', wave === 3, `实际 ${wave}`);
+  }
+}
+
+async function main() {
+  console.log('========================================================');
+  console.log(' 回归测试: 抢票结果语义 + 时钟校准');
+  console.log('========================================================');
+
+  testClassify();
+  await testEngine();
+  await testTimeSync();
+  await testLockLifecycle();
+  await testGrabWindow();
+
+  console.log('\n========================================================');
+  console.log(` 结果: ${pass} 通过, ${fail} 失败`);
+  console.log('========================================================\n');
+  process.exit(fail === 0 ? 0 : 1);
+}
+
+main().catch(err => {
+  console.error('\n💥 测试自身异常:', err);
+  process.exit(1);
+});

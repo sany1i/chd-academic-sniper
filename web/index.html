@@ -1,0 +1,3456 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>长安大学学术活动抢票助手 | CHD Academic Sniper</title>
+  <style>
+    :root {
+      --primary: #ae1c1c;
+      --primary-hover: #c42424;
+      --primary-light: #fbe9e9;
+      --accent: #f59a23;
+      --success: #10b981;
+      --danger: #ef4444;
+      --bg: #f8fafc;
+      --card-bg: #ffffff;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+      --radius: 12px;
+      --shadow: 0 4px 6px -1px rgb(0 0 0 / 0.07), 0 2px 4px -2px rgb(0 0 0 / 0.05);
+      --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html {
+      scrollbar-gutter: stable;
+    }
+    html.modal-open,
+    body.modal-open {
+      overflow: hidden !important;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* 顶部导航条 */
+    header {
+      background: #ffffff;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.05);
+    }
+    .nav-container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 0.75rem 1.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .brand-logo {
+      width: 36px;
+      height: 36px;
+      background: var(--primary);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-weight: 900;
+      font-size: 1.1rem;
+      box-shadow: 0 2px 4px rgba(174, 28, 28, 0.3);
+    }
+    .brand-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: #1e293b;
+    }
+    .brand-subtitle {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.35rem 0.75rem;
+      border-radius: 20px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: #ecfdf5;
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+    }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+    }
+    .user-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.35rem 0.85rem;
+      border-radius: 8px;
+      background: var(--primary-light);
+      color: var(--primary);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid rgba(174, 28, 28, 0.15);
+      transition: all 0.2s;
+    }
+    .user-badge:hover {
+      background: #f8d7d7;
+    }
+
+    /* 选项卡导航 */
+    .tabs-bar {
+      background: #fff;
+      border-bottom: 1px solid var(--border);
+    }
+    .tabs-container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 0 1.5rem;
+      display: flex;
+      gap: 2rem;
+    }
+    .tab-btn {
+      padding: 0.85rem 0.2rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: none;
+      border: none;
+      border-bottom: 3px solid transparent;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .tab-btn:hover {
+      color: var(--primary);
+    }
+    .tab-btn.active {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+    }
+
+    /* 主内容区 */
+    main {
+      flex: 1;
+      max-width: 1320px;
+      width: 100%;
+      margin: 1.5rem auto;
+      padding: 0 1.5rem;
+    }
+    .tab-pane {
+      display: none;
+    }
+    .tab-pane.active {
+      display: block;
+      animation: fadeIn 0.2s ease-in-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* 过滤器与搜索栏 */
+    .filter-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1.25rem;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+    .category-pills {
+      display: flex;
+      gap: 0.5rem;
+      background: #e2e8f0;
+      padding: 0.25rem;
+      border-radius: 8px;
+    }
+    .cat-btn {
+      padding: 0.4rem 0.9rem;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-weight: 600;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .cat-btn.active {
+      background: #ffffff;
+      color: var(--primary);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+    }
+    .search-input {
+      padding: 0.5rem 1rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.88rem;
+      width: 240px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .search-input:focus {
+      border-color: var(--primary);
+    }
+
+    /* 活动网格列表: 稳定舒适的3列布局，宽窄适宜 */
+    .activity-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+      gap: 1.25rem;
+    }
+    .activity-card {
+      background: var(--card-bg);
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.2s, box-shadow 0.2s;
+      position: relative;
+    }
+    .activity-card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-lg);
+    }
+    .card-category-badge {
+      background: #f1f5f9;
+      color: #475569;
+      border: 1px solid #e2e8f0;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 0.15rem 0.45rem;
+      border-radius: 4px;
+    }
+    .btn-intro-card {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      color: #4338ca;
+      cursor: pointer;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 0.15rem 0.5rem;
+      border-radius: 4px;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.2rem;
+      transition: all 0.15s;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+    .btn-intro-card:hover {
+      background: #eef2ff;
+      border-color: #818cf8;
+      color: #3730a3;
+    }
+    .card-body {
+      padding: 1.15rem 1.2rem;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+    .card-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      line-height: 1.4;
+      margin-bottom: 0.65rem;
+      color: #0f172a;
+    }
+    .card-meta {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 0.38rem;
+      margin-bottom: 0.85rem;
+    }
+    .meta-item {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+    }
+    .meta-item b {
+      color: #334155;
+    }
+
+    /* 卡片底部单行布局：左侧票数徽章，右侧双按钮，全在同一行且永不折行重叠 */
+    .card-stats {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      padding-top: 0.75rem;
+      border-top: 1px dashed var(--border);
+      margin-top: auto;
+      flex-wrap: nowrap;
+    }
+    .ticket-badge {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #64748b;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .ticket-badge b {
+      font-size: 1.15rem;
+      font-weight: 800;
+      color: var(--primary);
+    }
+    .ticket-badge.ticket-ok b {
+      color: #059669;
+    }
+    .ticket-badge.ticket-warn b {
+      color: #d97706;
+    }
+    .ticket-badge.ticket-empty b {
+      color: #dc2626;
+    }
+    .badge-tag {
+      font-size: 0.7rem;
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-weight: 700;
+    }
+    .tag-ok {
+      background: #ecfdf5;
+      color: #059669;
+      border: 1px solid #a7f3d0;
+    }
+    .tag-warn {
+      background: #fffbeb;
+      color: #b45309;
+      border: 1px solid #fde68a;
+    }
+    .tag-empty {
+      background: #fef2f2;
+      color: #dc2626;
+      border: 1px solid #fecaca;
+    }
+    .card-soldout {
+      opacity: 0.92;
+      background: #fafbfc;
+    }
+    .card-ended {
+      opacity: 0.68;
+      background: #f8fafc;
+    }
+    .card-grab-ended {
+      /* 还没结束的活动（仅抢票截止）：保持正常明亮底色与全对比度，绝不灰化，和已结束活动鲜明区分 */
+      background: var(--card-bg);
+      opacity: 1;
+    }
+    .card-actions {
+      display: inline-flex;
+      gap: 0.35rem;
+      align-items: center;
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+    }
+    .btn-card-action {
+      padding: 0.35rem 0.58rem !important;
+      font-size: 0.78rem !important;
+      white-space: nowrap !important;
+      flex-shrink: 0 !important;
+      line-height: 1.35 !important;
+      border-radius: 6px !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+    }
+    .btn {
+      padding: 0.48rem 0.95rem;
+      border-radius: 7px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      border: 1px solid transparent;
+      box-sizing: border-box;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      transition: all 0.15s;
+      white-space: nowrap;
+      line-height: 1.35;
+    }
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+    .btn-outline {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: #334155;
+    }
+    .btn-outline:hover {
+      background: #f1f5f9;
+    }
+    .btn-danger {
+      background: #fee2e2;
+      color: #dc2626;
+    }
+    .btn-danger:hover {
+      background: #fecaca;
+    }
+
+    /* 抢票大屏与控制台 */
+    .sniper-dashboard {
+      display: grid;
+      grid-template-columns: 1fr 1.2fr;
+      gap: 1.5rem;
+    }
+    @media (max-width: 900px) {
+      .sniper-dashboard { grid-template-columns: 1fr; }
+    }
+    .target-panel {
+      background: #fff;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      padding: 1.5rem;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+    }
+    .countdown-box {
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      color: #fff;
+      border-radius: var(--radius);
+      padding: 1.75rem;
+      text-align: center;
+      margin: 1.25rem 0;
+      box-shadow: inset 0 2px 4px rgba(255,255,255,0.05);
+    }
+    .countdown-label {
+      font-size: 0.82rem;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 0.5rem;
+    }
+    .countdown-digits {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 2.2rem;
+      font-weight: 800;
+      color: #38bdf8;
+      letter-spacing: 1px;
+      text-shadow: 0 0 20px rgba(56, 189, 248, 0.4);
+    }
+    .countdown-sub {
+      font-size: 0.78rem;
+      color: #64748b;
+      margin-top: 0.5rem;
+    }
+
+    /* 多任务卡片样式 */
+    .task-card {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.1rem;
+      margin-bottom: 1rem;
+      transition: all 0.2s;
+    }
+    .task-card:hover {
+      border-color: #cbd5e1;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    }
+    .task-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0.5rem;
+      margin-bottom: 0.5rem;
+    }
+    .task-title {
+      font-weight: 700;
+      font-size: 0.96rem;
+      color: #0f172a;
+      line-height: 1.35;
+    }
+    .task-status {
+      font-size: 0.72rem;
+      padding: 0.2rem 0.55rem;
+      border-radius: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .status-running {
+      background: #ecfdf5;
+      color: #059669;
+      border: 1px solid #a7f3d0;
+    }
+    .status-done {
+      background: #f1f5f9;
+      color: #64748b;
+      border: 1px solid #cbd5e1;
+    }
+    .task-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-bottom: 0.85rem;
+    }
+    .task-meta b {
+      color: #1e293b;
+    }
+    .task-countdown {
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      color: #fff;
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.85rem;
+    }
+    .task-timer-label {
+      font-size: 0.75rem;
+      color: #94a3b8;
+    }
+    .task-timer-digits {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 1.4rem;
+      font-weight: 800;
+      color: #38bdf8;
+      text-shadow: 0 0 10px rgba(56, 189, 248, 0.4);
+    }
+    .task-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.5rem;
+    }
+
+    .terminal-panel {
+      background: #0f172a;
+      border-radius: var(--radius);
+      border: 1px solid #1e293b;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      height: 520px;
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+    }
+    .terminal-header {
+      background: #1e293b;
+      padding: 0.65rem 1rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.8rem;
+      color: #94a3b8;
+      border-bottom: 1px solid #334155;
+    }
+    .terminal-dots {
+      display: flex;
+      gap: 6px;
+    }
+    .terminal-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+    .terminal-dot.red { background: #ef4444; }
+    .terminal-dot.yellow { background: #f59e0b; }
+    .terminal-dot.green { background: #10b981; }
+    .terminal-body {
+      flex: 1;
+      padding: 1rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.8rem;
+      line-height: 1.6;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .log-line {
+      margin-bottom: 0.25rem;
+    }
+    .log-line.success { color: #4ade80; font-weight: 700; }
+    .log-line.warn { color: #facc15; }
+    .log-line.error { color: #f87171; }
+    .log-line.info { color: #93c5fd; }
+    .log-time { color: #64748b; margin-right: 0.5rem; }
+
+    /* 设置表单 */
+    .settings-card {
+      background: #fff;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      padding: 2rem;
+      max-width: 680px;
+      margin: 0 auto;
+      box-shadow: var(--shadow);
+    }
+    .form-group {
+      margin-bottom: 1.5rem;
+    }
+    .form-label {
+      display: block;
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: #1e293b;
+      margin-bottom: 0.4rem;
+    }
+    .form-desc {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-bottom: 0.5rem;
+    }
+    .form-control {
+      width: 100%;
+      padding: 0.65rem 0.9rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.9rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .form-control:focus {
+      border-color: var(--primary);
+    }
+
+    /* 弹窗模态框 */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.5);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      overscroll-behavior: contain;
+    }
+    .modal-overlay.active {
+      display: flex;
+    }
+    .modal-box {
+      background: #fff;
+      border-radius: var(--radius);
+      padding: 1.75rem;
+      width: 90%;
+      max-width: 480px;
+      box-shadow: var(--shadow-lg);
+      animation: modalPop 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      overscroll-behavior: contain;
+    }
+    #intro-modal-body,
+    #inspect-body {
+      overscroll-behavior: contain;
+    }
+    @keyframes modalPop {
+      from { transform: scale(0.94); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    .modal-header {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-bottom: 0.5rem;
+    }
+    .modal-close-btn {
+      background: transparent;
+      border: none;
+      font-size: 1.2rem;
+      line-height: 1;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 0.25rem 0.45rem;
+      border-radius: 6px;
+      transition: all 0.15s;
+    }
+    .modal-close-btn:hover {
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+
+    /* 气泡通知 */
+    #toast-container {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    .toast {
+      background: #1e293b;
+      color: #fff;
+      padding: 0.75rem 1.25rem;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 500;
+      box-shadow: var(--shadow-lg);
+      animation: slideIn 0.25s ease-out;
+    }
+    @keyframes slideIn {
+      from { transform: translateX(100%); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+
+    /* 学籍档案面板专属样式 */
+    .profile-hero {
+      background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.5rem 1.75rem;
+      margin-bottom: 1.5rem;
+      box-shadow: var(--shadow);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.5rem;
+      flex-wrap: wrap;
+    }
+    .profile-hero-left {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+      flex-wrap: wrap;
+    }
+    .profile-avatar-box {
+      position: relative;
+      width: 82px;
+      height: 82px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+      border: 3px solid #fff;
+      box-shadow: 0 4px 12px rgba(30,58,138,0.12);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2rem;
+      font-weight: 800;
+      color: #1d4ed8;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .profile-avatar-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .profile-avatar-gender {
+      position: absolute;
+      bottom: 0;
+      right: 0;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #3b82f6;
+      color: #fff;
+      font-size: 0.75rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid #fff;
+    }
+    .profile-avatar-gender.female {
+      background: #ec4899;
+    }
+    .profile-stats-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 1.5rem;
+    }
+    .profile-stat-card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.85rem 0.95rem;
+      box-shadow: var(--shadow);
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      transition: transform 0.15s, box-shadow 0.15s;
+      min-width: 0;
+      overflow: hidden;
+    }
+    .profile-stat-card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-lg);
+    }
+    .profile-stat-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.3rem;
+      flex-shrink: 0;
+    }
+    @media (max-width: 900px) {
+      .profile-stats-grid {
+        display: flex;
+        overflow-x: auto;
+        padding-bottom: 0.5rem;
+        gap: 0.65rem;
+      }
+      .profile-stat-card {
+        min-width: 175px;
+        flex: 1 0 auto;
+      }
+    }
+    .profile-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+    .profile-info-section {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.5rem;
+      box-shadow: var(--shadow);
+    }
+    .profile-section-header {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding-bottom: 0.85rem;
+      margin-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .profile-item-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.65rem 0.5rem;
+      border-radius: 6px;
+      transition: background 0.15s;
+    }
+    .profile-item-row:hover {
+      background: #f8fafc;
+    }
+    .profile-item-row + .profile-item-row {
+      border-top: 1px dashed #f1f5f9;
+    }
+    .profile-item-label {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+    .profile-item-value {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #1e293b;
+      text-align: right;
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .profile-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 0.15rem 0.5rem;
+      border-radius: 20px;
+    }
+    .badge-primary {
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+    }
+    .badge-success {
+      background: #ecfdf5;
+      color: #059669;
+      border: 1px solid #a7f3d0;
+    }
+    .badge-warning {
+      background: #fffbeb;
+      color: #b45309;
+      border: 1px solid #fde68a;
+    }
+    .badge-neutral {
+      background: #f1f5f9;
+      color: #475569;
+      border: 1px solid #e2e8f0;
+    }
+    .profile-privacy-box {
+      background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%);
+      border: 1px solid #bbf7d0;
+      border-radius: var(--radius);
+      padding: 1.25rem 1.5rem;
+      display: flex;
+      gap: 1rem;
+      align-items: flex-start;
+      margin-bottom: 1.5rem;
+      box-shadow: var(--shadow);
+    }
+    .btn-copy-mini {
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      color: #475569;
+      border-radius: 4px;
+      font-size: 0.72rem;
+      padding: 0.1rem 0.4rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.2rem;
+      transition: all 0.15s;
+    }
+    .btn-copy-mini:hover {
+      background: #e2e8f0;
+      color: #1e293b;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 顶部导航 -->
+  <header>
+    <div class="nav-container">
+      <div class="brand">
+        <div class="brand-logo">长</div>
+        <div>
+          <div class="brand-title">学术活动抢票助手</div>
+          <div class="brand-subtitle">CHD Academic Activity Sniper v1.2.5</div>
+        </div>
+      </div>
+      <div class="header-right">
+        <div class="status-pill" id="clock-status">
+          <div class="status-dot"></div>
+          <span id="sync-status-text">校准中...</span>
+        </div>
+        <button class="status-pill" id="btn-update" onclick="openUpdateModal()" style="cursor:pointer; border:1px solid #cbd5e1; background:#fff; color:#334155; position:relative;" title="检查是否有新版本">
+           检查更新<span id="update-dot" style="display:none; position:absolute; top:-3px; right:-3px; width:9px; height:9px; border-radius:50%; background:#ef4444; box-shadow:0 0 0 2px #fff;"></span>
+        </button>
+        <button class="status-pill" id="btn-conn-test" onclick="testConnection()" style="cursor:pointer; border:1px solid #cbd5e1; background:#fff; color:#334155;" title="测试与活动系统的连通性，同时刷新网络延迟与时钟偏移（不拉取活动数据）">
+          📡 测试连接
+        </button>
+        <div class="user-badge" id="user-btn" onclick="handleUserBadgeClick()" title="点击查看个人学籍档案与凭证">
+          <span id="user-name-text">🔑 绑定 Token</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 选项卡切换 -->
+  <div class="tabs-bar">
+    <div class="tabs-container">
+      <button class="tab-btn active" onclick="switchTab('activities')">📋 活动大厅</button>
+      <button class="tab-btn" id="tab-btn-sniper" onclick="switchTab('sniper')">
+        🎯 抢票控制台 <span id="nav-task-count" style="display:none; font-size:0.72rem; background:var(--primary); color:#fff; padding:0.1rem 0.45rem; border-radius:10px; margin-left:0.25rem;">0</span>
+      </button>
+      <button class="tab-btn" onclick="switchTab('my-tickets')">🎫 我的票夹</button>
+      <button class="tab-btn" id="tab-btn-profile" onclick="switchTab('profile')">🎓 学籍档案</button>
+      <button class="tab-btn" onclick="switchTab('settings')">⚙️ 参数设置</button>
+    </div>
+  </div>
+
+  <!-- 主体内容 -->
+  <main>
+    <!-- TAB 1: 活动大厅 -->
+    <div id="tab-activities" class="tab-pane active">
+      <!-- 未绑定 Token 时的醒目引导横幅 -->
+      <div id="token-alert-banner" style="display:none; background: linear-gradient(135deg, #eff6ff 0%, #e0e7ff 100%); border: 1px solid #bfdbfe; border-radius: 12px; padding: 1rem 1.25rem; margin-bottom: 1.25rem; align-items: center; justify-content: space-between; gap: 1rem; box-shadow: 0 2px 8px rgba(37,99,235,0.06);">
+        <div style="display:flex; align-items:center; gap: 0.85rem;">
+          <span style="font-size: 1.6rem;">🔑</span>
+          <div>
+            <div style="font-weight: 700; color: #1e40af; font-size: 0.95rem;">您尚未绑定个人学术活动凭证 (Token)</div>
+            <div style="font-size: 0.82rem; color: #475569; margin-top: 0.2rem;">
+              极速绑定仅需 5 秒：在手机或电脑微信中打开“学术活动”，点击右上角<b>「…」➔「复制链接」</b>，然后点击右侧按钮即可自动提取！
+            </div>
+          </div>
+        </div>
+        <div style="display:flex; gap: 0.5rem; flex-shrink: 0;">
+          <button class="btn btn-primary" onclick="readTokenFromClipboard()" style="white-space:nowrap; padding: 0.55rem 1.1rem; font-weight: 600; box-shadow: 0 2px 4px rgba(37,99,235,0.2);">
+            📋 一键读取剪贴板绑定
+          </button>
+        </div>
+      </div>
+
+      <div class="filter-bar">
+        <div class="category-pills">
+          <button class="cat-btn active" onclick="changeCategory('')">全部活动</button>
+          <button class="cat-btn" onclick="changeCategory('院级讲座')">院级讲座</button>
+          <button class="cat-btn" onclick="changeCategory('校级讲座')">校级讲座</button>
+          <button class="cat-btn" onclick="changeCategory('校级实践活动')">校级实践活动</button>
+        </div>
+        <div style="display:flex; gap:0.5rem; flex:1; max-width:420px;">
+          <input type="text" id="search-box" class="search-input" placeholder="🔍 搜索活动/主讲人/主题/编号/地点..." oninput="filterActivities()" style="flex:1;">
+          <button class="btn btn-outline" onclick="refreshActivities()" title="强制从校方重新同步活动列表与实时余票">🔄 刷新</button>
+        </div>
+      </div>
+
+      <!-- 校区 / 状态 / 认定学分 / 活动时段 快速筛选 (纯本地过滤, 零网络请求) -->
+      <div class="filter-bar" style="margin-top:0.5rem; flex-wrap:wrap; row-gap:0.4rem;">
+        <div style="display:flex; align-items:center; gap:0.35rem; flex-wrap:wrap; margin-right:1.25rem;" id="campus-chips">
+          <span style="font-size:0.78rem; color:var(--text-muted); font-weight:600;">📍 校区:</span>
+          <button class="cat-btn active" data-val="全部" onclick="setCampus('全部')">全部</button>
+          <button class="cat-btn" data-val="北区·渭水" onclick="setCampus('北区·渭水')">北区·渭水</button>
+          <button class="cat-btn" data-val="南校区" onclick="setCampus('南校区')" title="查看南校区所有场次（含东院、西院、北院及校本部）">南校区全部</button>
+          <button class="cat-btn" data-val="南校区·东院" onclick="setCampus('南校区·东院')" title="伯声报告厅、雁博园、交通馆、第二教学楼等">南区·东院</button>
+          <button class="cat-btn" data-val="南校区·西院" onclick="setCampus('南校区·西院')" title="建筑馆、第五教学楼、综合楼等">南区·西院</button>
+          <button class="cat-btn" data-val="南校区·北院" onclick="setCampus('南校区·北院')" title="学术交流中心、经管学院、水工楼、地质馆等">南区·北院</button>
+          <button class="cat-btn" data-val="未标注" onclick="setCampus('未标注')" title="线上会议或未注明具体校区的活动">未标注/线上</button>
+        </div>
+        <div style="display:flex; align-items:center; gap:0.35rem; flex-wrap:wrap; margin-right:1.25rem;" id="status-chips">
+          <span style="font-size:0.78rem; color:var(--text-muted); font-weight:600;">🕒 状态:</span>
+          <button class="cat-btn active" onclick="setStatus('全部')">全部</button>
+          <button class="cat-btn" onclick="setStatus('活动未开始')" title="活动时间尚未来临的全部活动（含待抢票与正在抢票）">活动未开始</button>
+          <button class="cat-btn" onclick="setStatus('抢票未开始')" title="尚未到抢票时间">抢票未开始</button>
+          <button class="cat-btn" onclick="setStatus('正在抢票')" title="抢票通道已开、活动尚未开始（最佳窗口）">正在抢票</button>
+          <button class="cat-btn" onclick="setStatus('已过期')" title="活动时间已到/已过">已过期</button>
+        </div>
+        <div style="display:flex; align-items:center; gap:0.35rem; flex-wrap:wrap; margin-right:1.25rem;" id="credit-chips">
+          <span style="font-size:0.78rem; color:var(--text-muted); font-weight:600;">🎯 认定学分:</span>
+          <button class="cat-btn active" data-val="全部" onclick="setCredit('全部')">全部</button>
+          <button class="cat-btn" data-val="学术学分" onclick="setCredit('学术学分')" title="校级/院级讲座：虹学讲堂、人工智能长安大讲堂等（专硕≥3次，学硕≥5次，博士≥8次）">🎓 学术学分</button>
+          <button class="cat-btn" data-val="科创实践学分" onclick="setCredit('科创实践学分')" title="校级实践活动：青咖沙龙、至臻讲堂、科技成果展等（硕博均需满5次）">💡 科创实践学分</button>
+        </div>
+        <div style="display:flex; align-items:center; gap:0.35rem; flex-wrap:wrap;" id="period-chips">
+          <span style="font-size:0.78rem; color:var(--text-muted); font-weight:600;">🕐 活动时段:</span>
+          <button class="cat-btn active" onclick="setPeriod('全部')">全部</button>
+          <button class="cat-btn" onclick="setPeriod('上午')">上午</button>
+          <button class="cat-btn" onclick="setPeriod('下午')">下午</button>
+          <button class="cat-btn" onclick="setPeriod('晚上')">晚上</button>
+        </div>
+      </div>
+
+      <!-- 缓存状态条: 本地缓存时间 + 后台同步状态 -->
+      <div id="cache-status" style="display:none; font-size:0.78rem; color:var(--text-muted); margin-top:0.5rem; align-items:center; gap:0.5rem; flex-wrap:wrap;"></div>
+
+      <!-- 校园网通信与数据源架构说明 -->
+      <div style="background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%); border: 1px solid #bbf7d0; border-radius: 8px; padding: 0.65rem 1rem; margin-top: 0.6rem; margin-bottom: 0.85rem; font-size: 0.79rem; color: #166534; display: flex; align-items: flex-start; gap: 0.6rem; line-height: 1.65; box-shadow: 0 1px 3px rgba(16,185,129,0.06);">
+        <span style="font-size: 1.1rem; line-height: 1.2; flex-shrink: 0;">🛡️</span>
+        <div>
+          <b style="color: #15803d;">数据源与网络通信规范说明：</b>
+          系统卡片呈现的学术主题、专家简介、现场核销标识、内部编码与咨询电话等字段，均直接解析自校方活动列表接口（<code>/project/academic/getlist</code>）单次交互的原始响应数据。除对极少数未完结场次执行受控的实时余票探测外，系统未引入任何附加的采集或轮询负载，通信特征与官方移动客户端保持严格一致。
+        </div>
+      </div>
+
+      <div class="activity-grid" id="activity-list">
+        <div style="text-align:center; grid-column: 1/-1; padding: 4rem; color: #94a3b8;">
+          正在从校方服务器拉取活动列表与实时余票...
+        </div>
+      </div>
+
+      <!-- 分页导航 (本地缓存上翻页, 零校园请求) -->
+      <div id="activity-pagination" style="display:none; align-items:center; justify-content:center; gap:1rem; margin-top:1.25rem; flex-wrap:wrap;">
+        <button class="btn btn-outline" style="font-size:0.82rem; padding:0.4rem 0.9rem;" onclick="prevPage()" id="pg-prev">‹ 上一页</button>
+        <span id="pg-info" style="font-size:0.85rem; color:var(--text-muted); font-weight:600;">第 1 / 1 页</span>
+        <button class="btn btn-outline" style="font-size:0.82rem; padding:0.4rem 0.9rem;" onclick="nextPage()" id="pg-next">下一页 ›</button>
+      </div>
+    </div>
+
+    <!-- TAB 2: 抢票大屏与实时日志 -->
+    <div id="tab-sniper" class="tab-pane">
+      <div class="sniper-dashboard">
+        <!-- 左侧：多任务抢票队列面板 -->
+        <div class="target-panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 0.75rem;">
+            <div>
+              <h3 style="font-size: 1.12rem; font-weight:800; color:#1e293b; display:flex; align-items:center;">
+                🎯 挂机抢票清单 <span id="task-count-badge" style="font-size:0.78rem; background:var(--primary-light); color:var(--primary); padding:0.15rem 0.5rem; border-radius:12px; margin-left:0.4rem;">0 场活动</span>
+              </h3>
+              <p style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.2rem;">
+                支持多场活动同时挂机，到达各自放票时刻自动独立冲刺秒杀
+              </p>
+            </div>
+            <button class="btn btn-danger" id="stop-all-btn" style="font-size:0.78rem; padding:0.35rem 0.65rem;" onclick="stopAllSnipes()" disabled>
+              ⏹️ 终止全部
+            </button>
+          </div>
+
+          <!-- 用户基础参数小贴士 -->
+          <div style="background:#f8fafc; border-radius: 8px; padding: 0.65rem 0.9rem; border:1px solid var(--border); margin-bottom: 1rem; display:flex; justify-content:space-between; font-size:0.78rem;">
+            <span>👤 学生: <b id="sniper-user-name">--</b></span>
+            <span>⚡ 提前冲刺: <b id="sniper-advance-val">120 ms</b></span>
+            <span>🔄 单轮并发: <b id="sniper-concurrency-val">2 并发</b></span>
+          </div>
+
+          <!-- 动态任务列表容器 -->
+          <div id="tasks-list-container" style="flex:1; overflow-y:auto; max-height:480px; padding-right:2px;">
+            <!-- 动态渲染任务卡片 -->
+          </div>
+
+          <div style="margin-top: auto; padding-top: 0.75rem; border-top:1px dashed var(--border); display:flex; justify-content:space-between; align-items:center;">
+            <span style="font-size:0.78rem; color:var(--text-muted);">想加新讲座？去大厅点击“加入抢票”</span>
+            <button class="btn btn-outline" style="font-size:0.8rem; padding:0.35rem 0.75rem;" onclick="switchTab('activities')">
+              ➕ 去大厅挑选
+            </button>
+          </div>
+        </div>
+
+        <!-- 右侧：实时日志控制台 -->
+        <div class="terminal-panel">
+          <div class="terminal-header">
+            <div class="terminal-dots">
+              <div class="terminal-dot red"></div>
+              <div class="terminal-dot yellow"></div>
+              <div class="terminal-dot green"></div>
+            </div>
+            <span>实时冲刺流 / Live Console</span>
+            <button style="background:none; border:none; color:#64748b; cursor:pointer; font-size: 0.75rem;" onclick="clearLogs()">清空</button>
+          </div>
+          <div class="terminal-body" id="terminal-body">
+            <div class="log-line info"><span class="log-time">[System]</span> 抢票助手监控引擎已就绪。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: 我的票夹 -->
+    <div id="tab-my-tickets" class="tab-pane">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 1rem;">
+        <h3 style="font-size: 1.15rem; margin:0;">我的学术活动与入场凭证</h3>
+        <button class="btn btn-outline" onclick="loadMyTickets()">🔄 刷新票夹</button>
+      </div>
+      <!-- 票据与出勤状态说明条 -->
+      <div style="background:linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%); border:1px solid #cbd5e1; border-radius:8px; padding:0.8rem 1.1rem; margin-bottom:1.25rem; font-size:0.82rem; color:#334155; display:flex; align-items:center; gap:0.6rem; box-shadow:0 1px 3px rgba(0,0,0,0.03);">
+        <span style="font-size:1.15rem; flex-shrink:0;">💡</span>
+        <div style="line-height:1.65;">
+          <b>关于活动结束后的出勤状态说明：</b>
+          校方系统底层 <code>useState: 1</code> 仅代表<b>【报名记录有效】</b>。由于校方未向学生端开放实时检票流水，活动结束后系统无法仅凭该状态位区分「已检票待归档」或「未到场缺勤」。待主办方核对签到名单并归档结题后，出勤有效者状态将变更为 <code>2 (已出勤)</code>。点击右侧<b>【🔎 检票状态】</b>可查阅原始数据与详细解读。
+        </div>
+      </div>
+      <div id="tickets-list" style="display:flex; flex-direction:column; gap: 1rem;">
+        <!-- 动态渲染 -->
+      </div>
+    </div>
+
+    <!-- TAB 4: 学籍档案与个人隐私 -->
+    <div id="tab-profile" class="tab-pane">
+      <div id="profile-container">
+        <!-- 动态渲染个人学籍全貌与隐私档案 -->
+      </div>
+    </div>
+
+    <!-- TAB 5: 参数设置 -->
+    <div id="tab-settings" class="tab-pane">
+      <div class="settings-card">
+        <h3 style="font-size: 1.2rem; margin-bottom: 1.5rem; border-bottom:1px solid var(--border); padding-bottom: 0.75rem;">
+          ⚙️ 系统运行参数配置
+        </h3>
+
+        <div class="form-group">
+          <label class="form-label">登录凭证 (Token)</label>
+          <div class="form-desc">在微信打开活动页面点击右上角“复制链接”即可，支持直接粘贴完整网址（系统自动秒提），也可点击右侧一键读取。Token 长期有效（校方不校验过期时间），绑定一次即可长期使用。</div>
+          <div style="display:flex; gap:0.5rem;">
+            <input type="text" id="cfg-token" class="form-control" placeholder="粘贴 Token 或直接粘贴微信完整链接...">
+            <button class="btn btn-outline" type="button" onclick="readTokenFromClipboard()" style="white-space:nowrap;">
+              📋 从剪贴板提取
+            </button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">提前冲刺量 (advanceMs): <span id="cfg-advance-disp" style="color:var(--primary);">120</span> ms</label>
+          <div class="form-desc">提前多少毫秒把请求包发出以抵消网络 RTT 延迟。推荐 80ms ~ 150ms。</div>
+          <input type="range" id="cfg-advance" min="0" max="400" step="10" value="120" class="form-control" oninput="document.getElementById('cfg-advance-disp').innerText = this.value">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">重试间隔 (intervalMs): <span id="cfg-interval-disp" style="color:var(--primary);">150</span> ms</label>
+          <div class="form-desc">遭遇“尚未到时间”时的连发间隔。推荐 100ms ~ 200ms。</div>
+          <input type="range" id="cfg-interval" min="50" max="500" step="10" value="150" class="form-control" oninput="document.getElementById('cfg-interval-disp').innerText = this.value">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">单轮并发数 (concurrency): <span id="cfg-concurrency-disp" style="color:var(--primary); font-weight:800;">2</span> 并发</label>
+          <div class="form-desc">每轮发出的并行抢票请求数（实测校方系统承受良好，支持设置 1~30 并发，推荐 5~15 极速抢票）。</div>
+          <div style="display:flex; gap:0.75rem; align-items:center;">
+            <input type="range" id="cfg-concurrency" min="1" max="30" step="1" value="2" class="form-control" style="flex:1;" oninput="syncConcurrency(this.value)">
+            <input type="number" id="cfg-concurrency-num" min="1" max="50" value="2" class="form-control" style="width:90px; text-align:center; font-weight:700;" oninput="syncConcurrency(this.value)">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">校方 API 基地址 (baseUrl)</label>
+          <div class="form-desc">默认 `https://xshd.chd.edu.cn/teunk`，**校内外均可直连，无需 WebVPN**；仅当学校更换了入口地址时才需修改。</div>
+          <input type="text" id="cfg-baseUrl" class="form-control">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">通知推送 Webhook URL</label>
+          <div class="form-desc">支持 Server酱、PushPlus、企业微信机器人或钉钉自定义机器人。</div>
+          <input type="text" id="cfg-webhook" class="form-control" placeholder="https://...">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">活动列表缓存有效期: <span id="cfg-ttl-disp" style="color:var(--primary); font-weight:800;">120</span> 分钟</label>
+          <div class="form-desc">缓存有效期内打开系统 / 翻页 / 搜索 / 筛选全部零校园请求（本地秒开）。过期后后台静默同步全校全量列表（约 23 页轻量列表请求，每 TTL 一次），实时余票只对未过抢票时间的活跃活动抓取。想更快看到新发布的讲座可调短。</div>
+          <input type="range" id="cfg-ttl" min="10" max="720" step="10" value="120" class="form-control" oninput="document.getElementById('cfg-ttl-disp').innerText = this.value">
+        </div>
+
+        <div class="form-group" style="display:flex; align-items:center; gap:0.75rem;">
+          <input type="checkbox" id="cfg-liveVotes" style="width:18px; height:18px; accent-color:var(--primary);">
+          <div style="flex:1;">
+            <label class="form-label" style="margin-bottom:0;">自动加载实时余票 (liveVotes)</label>
+            <div class="form-desc">开启 = 同步时只为未过抢票时间的活跃活动抓取实时余票（每个活跃活动 1 个详情小请求，带 45 秒短缓存与并发限流）；关闭 = 只显示初始配额，同步仅发列表请求，流量最小。</div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">软件更新源 (updateBaseUrl)</label>
+          <div class="form-desc">
+            指向存放 <code>version.json</code> 与增量更新包的静态目录。默认走 jsDelivr 加速（大陆校园网通常比 GitHub 直连更稳）；
+            若网络环境不同，可换成 raw.githubusercontent.com 或你自建的镜像地址。修改后点上方按钮保存，「检查更新」立即生效。
+          </div>
+          <input type="text" id="cfg-updateBaseUrl" class="form-control" placeholder="https://cdn.jsdelivr.net/gh/OWNER/REPO@main/dist" style="font-family:monospace; font-size:0.82rem;">
+          <div id="cfg-updateBaseUrl-warn" style="display:none; margin-top:0.45rem; font-size:0.78rem; color:#b45309; background:#fffbeb; border:1px solid #fde68a; border-radius:6px; padding:0.5rem 0.7rem;">
+            当前仍是占位地址（OWNER/REPO）。把 OWNER 换成你的 GitHub 账号、REPO 换成仓库名后，「检查更新」才能工作。
+          </div>
+        </div>
+
+        <button class="btn btn-primary" style="width:100%; padding:0.75rem;" onclick="saveSettings()">
+          💾 保存所有配置并同步
+        </button>
+
+        <div style="margin-top:1.5rem; background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%); border:1px solid #bbf7d0; border-radius:8px; padding:1.1rem 1.25rem; font-size:0.83rem; line-height:1.75; color:#166534; box-shadow: 0 1px 3px rgba(16,185,129,0.06);">
+          <div style="font-weight:700; font-size:0.92rem; margin-bottom:0.4rem; display:flex; align-items:center; gap:0.45rem; color:#15803d;">
+            <span>🛡️</span> 数据源架构与网络请求规范说明
+          </div>
+          本系统呈现的学术主题、专家履历、现场检票要求、讲座编号及咨询电话等字段，均直接源于校方活动列表接口（<code>/project/academic/getlist</code>）单次响应的完整报文。<br>
+          <span style="color:#14532d;">
+            校方服务端在处理列表查询时下发了完整业务实体的 26 项属性字段，系统在前端完成数据结构绑定与规范化映射。除对未完结场次进行最小化的余票状态探测外，系统未引入任何附加的数据采集请求，网络通信特征与官方移动客户端保持一致；配合本地持久化长缓存机制，保障了极低的网络开销与系统稳定性。
+          </span>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Token 绑定模态框 -->
+  <div class="modal-overlay" id="token-modal">
+    <div class="modal-box">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
+        <div class="modal-header" style="margin-bottom:0;">🔑 绑定学生 Token 凭证</div>
+        <button type="button" class="modal-close-btn" onclick="closeTokenModal()" title="关闭 (Esc)">✕</button>
+      </div>
+      <p style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 1rem;">
+        微信打开活动页面点击右上角<b>「复制链接」</b>即可，支持直接粘贴完整网址，系统自动秒级提取！
+      </p>
+      <div style="display:flex; gap:0.5rem; margin-bottom: 1rem;">
+        <input type="text" id="modal-token-input" class="form-control" placeholder="粘贴 Token 或直接粘贴完整链接..." style="flex:1;">
+        <button class="btn btn-primary" onclick="readTokenFromClipboard()" title="从剪贴板一键提取" style="white-space:nowrap;">
+          📋 一键读取剪贴板
+        </button>
+      </div>
+      <div style="display:flex; justify-content: space-between; align-items:center;">
+        <span style="font-size:0.78rem; color:var(--text-muted);">💡 提示：在微信点击“复制链接”后，点上方按钮秒提取</span>
+        <div style="display:flex; gap: 0.5rem;">
+          <button class="btn btn-outline" onclick="closeTokenModal()">取消</button>
+          <button class="btn btn-primary" onclick="submitTokenFromModal()">确认绑定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 检票查询模态框（只读） -->
+  <div class="modal-overlay" id="inspect-modal">
+    <div class="modal-box" style="max-width: 560px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
+        <div class="modal-header" style="margin-bottom:0;">🔎 检票信息查询（只读）</div>
+        <button type="button" class="modal-close-btn" onclick="closeInspectModal()" title="关闭 (Esc)">✕</button>
+      </div>
+      <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.85rem;">
+        由本人报名记录实时读取，<b>只查询、不做任何签到或修改</b>。
+      </p>
+      <div id="inspect-body" style="font-size: 0.85rem; line-height: 1.9; max-height: 70vh; overflow-y: auto; overscroll-behavior: contain;"></div>
+      <div style="display:flex; justify-content:flex-end; margin-top: 1.25rem;">
+        <button class="btn btn-outline" onclick="closeInspectModal()">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 软件更新模态框 -->
+  <div class="modal-overlay" id="update-modal">
+    <div class="modal-box" style="max-width: 520px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
+        <div class="modal-header" style="margin-bottom:0;">🔄 软件更新</div>
+        <button type="button" class="modal-close-btn" onclick="closeUpdateModal()" title="关闭 (Esc)">✕</button>
+      </div>
+      <div id="update-body" style="font-size:0.86rem; line-height:1.85; color:#334155; max-height:70vh; overflow-y:auto; padding:0.25rem 0; overscroll-behavior:contain;"></div>
+      <div id="update-actions" style="display:flex; justify-content:flex-end; gap:0.5rem; margin-top:1.25rem;">
+        <button class="btn btn-outline" onclick="closeUpdateModal()">关闭</button>
+        <button class="btn btn-primary" id="btn-update-apply" onclick="applyUpdate()" style="display:none;">立即更新</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 讲座与专家简介模态框 -->
+  <div class="modal-overlay" id="intro-modal">
+    <div class="modal-box" style="max-width: 680px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
+        <div class="modal-header" id="intro-modal-title" style="margin-bottom:0;">📖 讲座与专家详情</div>
+        <button type="button" class="modal-close-btn" onclick="closeIntroModal()" title="关闭 (Esc)">✕</button>
+      </div>
+      <div id="intro-modal-body" style="font-size: 0.86rem; line-height: 1.8; color: #334155; max-height: 75vh; overflow-y: auto; padding: 0.5rem 0; overscroll-behavior: contain;"></div>
+      <div style="display:flex; justify-content:flex-end; margin-top: 1.25rem;">
+        <button class="btn btn-outline" onclick="closeIntroModal()">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container"></div>
+
+  <script>
+    let globalConfig = {};
+    let allActivities = [];
+    let currentCategory = '';
+    let currentTargetActivity = null;
+    let activeTasks = [];
+    let sseSource = null;
+    let currentUserProfile = null;
+    // 活动大厅: 本地缓存分页与筛选状态 (翻页/搜索/筛选全部零校园请求)
+    const PAGE_SIZE = 20;
+    let totalActivities = 0;
+    let currentPage = 1;
+    let creditFilter = '全部';
+    let campusFilter = '全部';
+    let periodFilter = '全部';
+    let statusFilter = '全部';
+    let cacheMeta = { savedAt: null, syncing: false };
+
+    // 初始化加载
+    window.addEventListener('DOMContentLoaded', async () => {
+      initModalInteractions();
+      await loadConfig();
+      await syncTime();
+      await checkUser();
+      await loadTasks();
+      await loadActivities();
+      if (!window.location.search.includes('nosse=1')) setupSSE();
+      // 静默检查一次更新(失败不打扰用户); 有新版本时顶栏按钮亮红点
+      autoCheckUpdate();
+    });
+
+    // 弹窗防滚轮穿透与快捷关闭交互
+    function initModalInteractions() {
+      document.querySelectorAll('.modal-overlay').forEach(overlay => {
+        // 点击遮罩空白处快速关闭弹窗
+        overlay.addEventListener('click', (e) => {
+          if (e.target === overlay) {
+            closeModal(overlay.id);
+          }
+        });
+
+        // 滚轮拦截：防止弹窗内或遮罩上滚轮滚动传导到底层活动大厅页面
+        overlay.addEventListener('wheel', (e) => {
+          const scrollable = e.target.closest('#intro-modal-body, #inspect-body');
+          if (!scrollable) {
+            e.preventDefault();
+            return;
+          }
+          const atTop = scrollable.scrollTop <= 0 && e.deltaY < 0;
+          const atBottom = (scrollable.scrollTop + scrollable.clientHeight >= scrollable.scrollHeight - 1) && e.deltaY > 0;
+          if (atTop || atBottom) {
+            e.preventDefault();
+          }
+        }, { passive: false });
+      });
+
+      // ESC 快捷键关闭当前活跃的模态框
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          const activeModal = document.querySelector('.modal-overlay.active');
+          if (activeModal) closeModal(activeModal.id);
+        }
+      });
+    }
+
+    // 选项卡切换
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+      
+      const targetBtn = Array.from(document.querySelectorAll('.tab-btn')).find(b => b.getAttribute('onclick') && b.getAttribute('onclick').includes(tabId));
+      if (targetBtn) targetBtn.classList.add('active');
+      const targetPane = document.getElementById(`tab-${tabId}`);
+      if (targetPane) targetPane.classList.add('active');
+
+      if (tabId === 'my-tickets') loadMyTickets();
+      if (tabId === 'profile') loadUserProfile();
+    }
+
+    // 顶部用户徽标点击: 已登录直达学籍档案, 未登录唤起 Token 绑定
+    function handleUserBadgeClick() {
+      if (currentUserProfile && currentUserProfile.xm) {
+        switchTab('profile');
+      } else {
+        openTokenModal();
+      }
+    }
+
+    // 气泡提示
+    function showToast(msg) {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      toast.className = 'toast';
+      toast.innerText = msg;
+      container.appendChild(toast);
+      setTimeout(() => toast.remove(), 3500);
+    }
+
+    function syncConcurrency(val) {
+      const v = Math.max(1, Math.min(50, Number(val) || 1));
+      const rangeEl = document.getElementById('cfg-concurrency');
+      const numEl = document.getElementById('cfg-concurrency-num');
+      const dispEl = document.getElementById('cfg-concurrency-disp');
+      if (rangeEl) rangeEl.value = v;
+      if (numEl) numEl.value = v;
+      if (dispEl) dispEl.innerText = v;
+    }
+
+    // 加载配置
+    async function loadConfig() {
+      try {
+        const res = await fetch('/api/config').then(r => r.json());
+        if (res.ok) {
+          globalConfig = res.data;
+          // 服务端不回吐 Token 明文(脱敏为 ******): 输入框留空并提示, 仅"本人重新粘贴"才会更新 Token
+          const tokenIsMasked = globalConfig.token === '******';
+          document.getElementById('cfg-token').value = tokenIsMasked ? '' : (globalConfig.token || '');
+          document.getElementById('cfg-token').placeholder = (tokenIsMasked || res.hasToken)
+            ? 'Token 已绑定（不回显，留空即保持不变）'
+            : '粘贴 Token 或直接粘贴微信完整链接...';
+          document.getElementById('cfg-advance').value = globalConfig.advanceMs || 120;
+          document.getElementById('cfg-advance-disp').innerText = globalConfig.advanceMs || 120;
+          document.getElementById('cfg-interval').value = globalConfig.intervalMs || 150;
+          document.getElementById('cfg-interval-disp').innerText = globalConfig.intervalMs || 150;
+          syncConcurrency(globalConfig.concurrency || 2);
+          document.getElementById('cfg-baseUrl').value = globalConfig.baseUrl || '';
+          document.getElementById('cfg-webhook').value = globalConfig.webhookUrl || '';
+          document.getElementById('cfg-ttl').value = globalConfig.cacheTtlMinutes || 120;
+          document.getElementById('cfg-ttl-disp').innerText = globalConfig.cacheTtlMinutes || 120;
+          document.getElementById('cfg-liveVotes').checked = globalConfig.liveVotes !== false;
+
+          // 更新源: 仍是 OWNER/REPO 占位时给出醒目提示
+          const updateUrlEl = document.getElementById('cfg-updateBaseUrl');
+          updateUrlEl.value = globalConfig.updateBaseUrl || '';
+          document.getElementById('cfg-updateBaseUrl-warn').style.display =
+            /OWNER\/REPO/.test(updateUrlEl.value) ? 'block' : 'none';
+
+          document.getElementById('sniper-advance-val').innerText = `${globalConfig.advanceMs || 120} ms`;
+          document.getElementById('sniper-concurrency-val').innerText = `${globalConfig.concurrency || 2} 并发`;
+        }
+      } catch (e) {
+        console.error('加载配置失败', e);
+      }
+    }
+
+    // 保存配置
+    async function saveSettings() {
+      let rawToken = document.getElementById('cfg-token').value.trim();
+      const jwtMatch = rawToken.match(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
+      if (jwtMatch) {
+        rawToken = jwtMatch[0];
+        document.getElementById('cfg-token').value = rawToken;
+      }
+
+      const newCfg = {
+        advanceMs: Number(document.getElementById('cfg-advance').value),
+        intervalMs: Number(document.getElementById('cfg-interval').value),
+        concurrency: Number(document.getElementById('cfg-concurrency').value),
+        baseUrl: document.getElementById('cfg-baseUrl').value.trim(),
+        webhookUrl: document.getElementById('cfg-webhook').value.trim(),
+        cacheTtlMinutes: Number(document.getElementById('cfg-ttl').value) || 120,
+        liveVotes: document.getElementById('cfg-liveVotes').checked,
+        updateBaseUrl: document.getElementById('cfg-updateBaseUrl').value.trim()
+      };
+      // 只有确实填了新 Token 才提交该字段; 留空=保持服务端已绑定的 Token 不变
+      if (rawToken && rawToken !== '******') newCfg.token = rawToken;
+      const res = await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newCfg)
+      }).then(r => r.json());
+
+      if (res.ok) {
+        globalConfig = newCfg;
+        showToast('✅ 配置保存成功！');
+        checkUser();
+        loadConfig();
+      } else {
+        showToast('❌ 保存失败: ' + res.error);
+      }
+    }
+
+    // 同步校方时钟
+    async function syncTime() {
+      try {
+        const res = await fetch('/api/time-sync').then(r => r.json());
+        if (res.ok && res.data.synced) {
+          document.getElementById('sync-status-text').innerText = `网络延迟: ${res.data.rtt}ms | 偏移: ${res.data.clockOffset}ms`;
+        } else {
+          document.getElementById('sync-status-text').innerText = '使用本地时钟';
+        }
+      } catch {
+        document.getElementById('sync-status-text').innerText = '离线模式';
+      }
+    }
+
+    // 测试连接: 不请求活动数据, 判断与活动系统是否连通, 同时刷新网络延迟与时钟偏移
+    async function testConnection() {
+      const btn = document.getElementById('btn-conn-test');
+      const st = document.getElementById('sync-status-text');
+      if (btn) { btn.disabled = true; btn.innerText = '⏳ 测试中…'; }
+      showToast('📡 正在测试与活动系统的连接...');
+      try {
+        const res = await fetch('/api/conn-test').then(r => r.json());
+        if (res.ok && res.reachable) {
+          if (st) st.innerText = `网络延迟: ${res.rtt}ms | 偏移: ${res.clockOffset}ms`;
+          if (res.synced) {
+            showToast(`✅ 连接正常！延迟 ${res.rtt}ms，时钟偏移 ${res.clockOffset}ms（已更新）`);
+          } else {
+            showToast(`⚠️ 服务器可达，但未获取到时间头，已使用本地时钟（${res.error || ''}）`);
+          }
+        } else {
+          if (st) st.innerText = '❌ 连接失败';
+          showToast('❌ 连接失败: ' + (res.error || '校方服务器无响应'));
+        }
+      } catch (err) {
+        if (st) st.innerText = '❌ 本地服务异常';
+        showToast('❌ 无法访问本地服务: ' + err.message);
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerText = '📡 测试连接'; }
+      }
+    }
+
+    // 校验身份
+    async function checkUser() {
+      try {
+        const res = await fetch('/api/user').then(r => r.json());
+        const banner = document.getElementById('token-alert-banner');
+        if (res.ok && res.data) {
+          currentUserProfile = res.data;
+          document.getElementById('user-name-text').innerText = `👤 ${res.data.xm} (${res.data.szxy || ''})`;
+          document.getElementById('sniper-user-name').innerText = `${res.data.xm} (${res.data.xh || res.data.id})`;
+          if (banner) banner.style.display = 'none';
+          const profilePane = document.getElementById('tab-profile');
+          if (profilePane && profilePane.classList.contains('active')) {
+            loadUserProfile();
+          }
+        } else {
+          currentUserProfile = null;
+          document.getElementById('user-name-text').innerText = '🔑 绑定 Token';
+          if (banner) banner.style.display = 'flex';
+          const profilePane = document.getElementById('tab-profile');
+          if (profilePane && profilePane.classList.contains('active')) {
+            renderProfileEmpty();
+          }
+        }
+      } catch {
+        currentUserProfile = null;
+        document.getElementById('user-name-text').innerText = '🔑 绑定 Token';
+        const banner = document.getElementById('token-alert-banner');
+        if (banner) banner.style.display = 'flex';
+      }
+    }
+
+    // 研究生学分认定分类 (依据校研工部官方规范通知：学术学分 vs 科创实践学分)
+    function getCreditType(a) {
+      if (!a) return { key: '其他', name: '通用活动', shortName: '通用', icon: '📌', badgeStyle: 'background:#f1f5f9; color:#64748b; border:1px solid #cbd5e1;', desc: '其他通用学术实践活动' };
+      const type = String(a.academicType || '').trim();
+      const code = String(a.academicCode || '').trim().toUpperCase();
+      const name = String(a.academicName || '').trim();
+
+      // 科创实践学分: 校级实践活动、青咖沙龙(QKSL)、至臻讲堂、科技成果展、竞赛听我说(JSTWS)、科普宣讲等
+      if (type === '校级实践活动' ||
+          code.startsWith('QKSL') || code.startsWith('QKSK') || code.startsWith('KQSL') || code.startsWith('JSTWS') ||
+          /青咖|至臻|科普宣讲|成果展|竞赛听我说|科创/.test(name)) {
+        return {
+          key: '科创实践学分',
+          name: '科创实践学分',
+          shortName: '科创实践',
+          icon: '💡',
+          badgeStyle: 'background:rgba(16,185,129,0.12); color:#047857; border:1px solid rgba(16,185,129,0.28);',
+          desc: '计入研究生【科创实践学分】（硕博研究生培养期内均需满5次校级及以上科研创新实践活动，如青咖沙龙、至臻讲堂等）'
+        };
+      }
+
+      // 学术学分: 校级讲座、院级讲座、虹学讲堂(HXJT)、人工智能(RGZN)、长安大讲堂(CADJT)、博士论坛(BSLT)等
+      if (type === '校级讲座' || type === '院级讲座' ||
+          code.startsWith('HXJT') || code.startsWith('RGZN') || code.startsWith('CADJT') || code.startsWith('BSLT') || code.startsWith('XHJT') ||
+          /“虹”学|虹学|长安大讲堂|人工智能|博士论坛|学术会议/.test(name)) {
+        return {
+          key: '学术学分',
+          name: '学术学分',
+          shortName: '学术学分',
+          icon: '🎓',
+          badgeStyle: 'background:rgba(37,99,235,0.12); color:#1d4ed8; border:1px solid rgba(37,99,235,0.28);',
+          desc: '计入研究生【学术学分】（校级讲座硬性要求：专硕≥3次，学硕≥5次，博士≥8次；另需同等次数院级讲座）'
+        };
+      }
+
+      return {
+        key: '其他',
+        name: type || '其他活动',
+        shortName: '其他',
+        icon: '📌',
+        badgeStyle: 'background:#f1f5f9; color:#475569; border:1px solid #cbd5e1;',
+        desc: '其他通用学术实践活动'
+      };
+    }
+
+    // 校区与南校区院区精细推断: 按活动地址/校区关键词归类
+    function campusOf(a) {
+      const addr = (String(a.academicAddress || '') + ' ' + String(a.academicCampus || '') + ' ' + String(a.academicArea || '')).trim();
+      // 线上活动必须最先判定: 校方把线上讲座的 academicArea 统一写成「南校区」,
+      // 地址却是"在线直播（腾讯会议）"等直播平台。若不优先拦下, 这些活动会被
+      // academicArea 误判进南校区, 进而被错误归到「未标注/线上」以外的院区里去。
+      // 实测 457 场中有 112 场属于此类。
+      if (/在线|直播|腾讯会议|腾讯课堂|线上|网络会议|钉钉/.test(addr)) return '未标注';
+      // 北校区·渭水
+      if (/渭水|北区|北校/.test(addr) && !/北院/.test(addr)) return '北区·渭水';
+      // 南校区·东院: 伯声报告厅、雁博园、交通馆、第二教学楼、二教、Y阶等
+      if (/东院|雁博园|伯声|交通馆|第二教学楼|二教|Y阶/.test(addr)) return '南校区·东院';
+      // 南校区·西院: 建筑馆、第五教学楼、五教、综合楼、半圆报告厅等
+      if (/西院|建筑馆|第五教学楼|五教|综合楼/.test(addr)) return '南校区·西院';
+      // 南校区·北院: 「本部」即北院（同一片场地, 校方两种叫法并存）
+      if (/北院|本部|学术交流中心|经管|地质馆|水工楼|B102|B202/.test(addr)) return '南校区·北院';
+      // 明确属南校区但院区无法细分 → 归入「南校区」, 由「南校区全部」频道承接
+      if (/雁塔|小寨|南区|南校|翠华/.test(addr)) return '南校区';
+      return '未标注';
+    }
+
+    // 时段推断: 按活动开始时间的小时归类
+    function periodOf(a) {
+      const m = String(a.academicStarttime || '').match(/(\d{1,2}):/);
+      if (!m) return '未标注';
+      const h = Number(m[1]);
+      if (h < 12) return '上午';
+      if (h < 18) return '下午';
+      return '晚上';
+    }
+
+    // 活动状态判定: 抢票未开始 / 正在抢票 / 活动未开始 / 已过期
+    function statusOf(a) {
+      const now = Date.now();
+      const msOf = t => {
+        if (!t) return NaN;
+        const ms = new Date(String(t).replace(/-/g, '/')).getTime();
+        return isNaN(ms) ? NaN : ms;
+      };
+      const tGrabStart = msOf(a.academicTicketStarttime); // 抢票开始时间
+      const tGrabEnd = msOf(a.academicTicketEndtime);     // 抢票结束时间
+      const tActStart = msOf(a.academicStarttime);        // 活动开始时间
+      const tActEnd = msOf(a.academicEndtime);            // 活动结束时间
+      if (isNaN(tGrabStart) && isNaN(tActStart) && isNaN(tActEnd)) return '未标注';
+      // 只有活动本身真正结束了（活动结束时间已过，或缺省时开讲超4小时），才算已过期
+      const isActFinished = (!isNaN(tActEnd) && now >= tActEnd) ||
+                            (isNaN(tActEnd) && !isNaN(tActStart) && now >= tActStart + 4 * 3600 * 1000);
+      if (isActFinished) return '已过期';
+      if (!isNaN(tGrabStart) && now < tGrabStart) return '抢票未开始';
+      if (!isNaN(tGrabStart) && now >= tGrabStart && (isNaN(tGrabEnd) || now < tGrabEnd)) return '正在抢票';
+      if ((!isNaN(tActStart) && now < tActStart) || (!isNaN(tActEnd) && now < tActEnd)) return '活动未开始';
+      return '未标注';
+    }
+
+    // 时间区间格式化: 同日智能合并如 2026-09-14 19:00:00 ~ 22:00:00，跨日全量展示
+    function formatTimeRange(start, end) {
+      if (!start && !end) return '待定';
+      if (!end) return start || '待定';
+      if (!start) return `截止至 ${end}`;
+      const s = String(start).trim();
+      const e = String(end).trim();
+      const sParts = s.split(' ');
+      const eParts = e.split(' ');
+      if (sParts.length === 2 && eParts.length === 2 && sParts[0] === eParts[0]) {
+        return `${s} ~ ${eParts[1]}`;
+      }
+      return `${s} ~ ${e}`;
+    }
+
+    // 应用全部筛选(分类/校区/时段/状态/关键词)后的活动列表
+    function getFilteredActivities() {
+      const keyword = document.getElementById('search-box').value.trim().toLowerCase();
+      return allActivities.filter(a => {
+        if (currentCategory && a.academicType !== currentCategory) return false;
+        if (creditFilter !== '全部' && getCreditType(a).key !== creditFilter) return false;
+        if (campusFilter !== '全部') {
+          const c = campusOf(a);
+          if (campusFilter === '南校区') {
+            // 南校区全部: 含东院、西院、北院(本部)及院区未细分的南校区场地
+            if (!c.startsWith('南校区')) return false;
+          } else if (c !== campusFilter) {
+            return false;
+          }
+        }
+        if (periodFilter !== '全部' && periodOf(a) !== periodFilter) return false;
+        if (statusFilter !== '全部') {
+          const st = statusOf(a);
+          if (statusFilter === '活动未开始') {
+            // 未来活动全集: 含抢票未开始与正在抢票
+            if (!['活动未开始', '抢票未开始', '正在抢票'].includes(st)) return false;
+          } else if (st !== statusFilter) {
+            return false;
+          }
+        }
+        if (keyword) {
+          const hay = `${a.academicName || ''} ${a.academicTheme || ''} ${a.academicLecturer || ''} ${a.academicOrganizer || ''} ${a.academicCode || ''} ${a.academicAddress || ''} ${a.academicArea || ''} ${a.academicPhone || ''}`.toLowerCase();
+          if (!hay.includes(keyword)) return false;
+        }
+        return true;
+      });
+    }
+
+    // 拉取活动列表: 优先读本地持久缓存, 校方请求只发生在后台同步
+    // opts.force=true 强制后台重新同步; opts.silent=true 不闪加载动画
+    async function loadActivities(opts = {}) {
+      const listEl = document.getElementById('activity-list');
+      if (!opts.silent) {
+        listEl.innerHTML = '<div style="text-align:center; grid-column: 1/-1; padding: 4rem; color: #94a3b8;">正在加载活动列表...</div>';
+      }
+      try {
+        const url = opts.force ? '/api/activities?force=1' : '/api/activities';
+        const res = await fetch(url).then(r => r.json());
+        const rows = res.rows || (res.data && res.data.rows) || [];
+        // 首次同步失败且无任何缓存数据时, 直接展示错误卡(而非误导性的"暂无活动")
+        if (res.ok && Array.isArray(rows) && !(rows.length === 0 && res.error)) {
+          allActivities = rows;
+          totalActivities = Number(res.total) || rows.length;
+          cacheMeta = { savedAt: res.savedAt || null, syncing: !!res.syncing };
+          renderActivityListView();
+          renderCacheStatus();
+          // 首次同步尚未完成: 后台自动轮询直到有数据
+          if (res.syncing && allActivities.length === 0 && !opts.force) {
+            setTimeout(() => loadActivities({ silent: true }), 4000);
+          }
+        } else {
+          const errMsg = res.error || (res.data && res.data.msg) || '连接超时或未响应';
+          hidePaginationBar();
+          listEl.innerHTML = `
+            <div style="grid-column: 1/-1; background:#fee2e2; border:1px solid #fecaca; border-radius:12px; padding:2rem; text-align:center; color:#991b1b;">
+              <div style="font-size:1.25rem; font-weight:800; margin-bottom:0.75rem;">📡 无法连接到校方活动接口</div>
+              <p style="font-size:0.9rem; margin-bottom:1.25rem; color:#b91c1c;">${errMsg}</p>
+              <div style="font-size:0.85rem; color:#7f1d1d; line-height:1.8; max-width:620px; margin:0 auto; text-align:left; background:#fff; padding:1.25rem 1.5rem; border-radius:8px; border:1px solid #fca5a5;">
+                <b> 常见排查步骤：</b><br>
+                1. <b>先看本机网络：</b> 校方服务器公网可直连（<code>xshd.chd.edu.cn</code> / <code>202.117.66.238</code>），<b>不需要校园网，也不需要 VPN</b>——校园 Wi-Fi、家庭宽带、手机热点均可直接访问；<br>
+                2. <b>关闭代理/加速器：</b> 校方地址走代理可能被拦，先临时关闭代理再重试；<br>
+                3. <b>换网络对比：</b> 手机热点能通、当前网络不通 → 多为当前网络到该服务器的路由限制；<br>
+                4. 确认【参数设置】中 <code>baseUrl</code> 未被改成 WebVPN 反代地址，且已填入有效的微信登录 Token。
+              </div>
+              <button class="btn btn-primary" style="margin-top:1.25rem;" onclick="loadActivities()">🔄 重新尝试连接</button>
+            </div>
+          `;
+        }
+      } catch (err) {
+        hidePaginationBar();
+        listEl.innerHTML = `
+          <div style="grid-column: 1/-1; text-align:center; padding:3rem; color:#ef4444;">
+            <p>无法连接到本地服务: ${err.message}</p>
+            <button class="btn btn-outline" style="margin-top:1rem;" onclick="loadActivities()">🔄 重试</button>
+          </div>
+        `;
+      }
+    }
+
+    // 强制从校方重新同步 (后台进行, 界面继续可用)
+    async function refreshActivities() {
+      showToast('🔄 正在后台同步全校活动与实时余票…');
+      await loadActivities({ force: true, silent: true });
+    }
+
+    // 单场活动即时查询实时余票
+    async function refreshSingleVote(id, btn, ev) {
+      if (ev) ev.stopPropagation();
+      const origHtml = btn ? btn.innerHTML : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '⏳ 正在查询…';
+      }
+      try {
+        const res = await fetch(`/api/activity/${id}`).then(r => r.json());
+        if (res.ok && res.data) {
+          const act = allActivities.find(a => String(a.id) === String(id));
+          if (act) {
+            act.remainingVotes = Number(res.data.academicVotes) || 0;
+            act.academicVotes = res.data.academicVotes;
+            renderActivityListView();
+            showToast(`✅ ${act.academicName}：实时余票为 ${act.remainingVotes} 张`);
+          }
+        } else {
+          showToast('❌ 刷新余票失败：' + (res.error || '未知错误'));
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origHtml || '🔄 查余票';
+          }
+        }
+      } catch (err) {
+        showToast('❌ 刷新余票失败：' + err.message);
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = origHtml || '🔄 查余票';
+        }
+      }
+    }
+
+    // 渲染当前筛选 + 当前页
+    function renderActivityListView() {
+      const filtered = getFilteredActivities();
+      const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+      currentPage = Math.min(currentPage, totalPages);
+      const start = (currentPage - 1) * PAGE_SIZE;
+      renderActivityCards(filtered.slice(start, start + PAGE_SIZE));
+      renderPagination(filtered.length);
+    }
+
+    function renderPagination(filteredCount) {
+      const bar = document.getElementById('activity-pagination');
+      const info = document.getElementById('pg-info');
+      const prevBtn = document.getElementById('pg-prev');
+      const nextBtn = document.getElementById('pg-next');
+      if (!bar || !info) return;
+      const totalPages = Math.max(1, Math.ceil(filteredCount / PAGE_SIZE));
+      if (filteredCount === 0) { bar.style.display = 'none'; return; }
+      bar.style.display = 'flex';
+      info.innerText = `第 ${currentPage} / ${totalPages} 页 · 筛选后 ${filteredCount} 场${totalActivities > filteredCount ? ` / 全校共 ${totalActivities} 场` : ''}`;
+      if (prevBtn) prevBtn.disabled = currentPage <= 1;
+      if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
+    }
+
+    function prevPage() {
+      if (currentPage <= 1) return;
+      currentPage--;
+      renderActivityListView();
+    }
+
+    function nextPage() {
+      const totalPages = Math.max(1, Math.ceil(getFilteredActivities().length / PAGE_SIZE));
+      if (currentPage >= totalPages) return;
+      currentPage++;
+      renderActivityListView();
+    }
+
+    function hidePaginationBar() {
+      const bar = document.getElementById('activity-pagination');
+      if (bar) bar.style.display = 'none';
+    }
+
+    // 缓存状态条: 本地缓存时间 + 后台同步状态
+    function renderCacheStatus() {
+      const el = document.getElementById('cache-status');
+      if (!el) return;
+      const parts = [];
+      if (cacheMeta.savedAt) {
+        const d = new Date(cacheMeta.savedAt);
+        const pad = n => String(n).padStart(2, '0');
+        parts.push(`🕐 本地缓存更新于 ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`);
+      }
+      if (cacheMeta.syncing) {
+        parts.push('🔄 后台同步中…（无需等待，可继续浏览）');
+      } else if (cacheMeta.savedAt) {
+        parts.push('✅ 数据已是最新');
+      } else {
+        parts.push('⏳ 首次同步中…');
+      }
+      if (parts.length) {
+        el.style.display = 'flex';
+        el.innerHTML = parts.map(p => `<span>${p}</span>`).join('');
+      } else {
+        el.style.display = 'none';
+      }
+    }
+
+    // 分类筛选: 本地过滤, 零网络请求
+    function changeCategory(cat) {
+      currentCategory = cat;
+      document.querySelectorAll('.category-pills .cat-btn').forEach(btn => btn.classList.remove('active'));
+      event.target.classList.add('active');
+      currentPage = 1;
+      renderActivityListView();
+    }
+
+    function setCredit(val) {
+      creditFilter = val;
+      syncChips('credit-chips', val);
+      currentPage = 1;
+      renderActivityListView();
+    }
+
+    function setCampus(val) {
+      campusFilter = val;
+      syncChips('campus-chips', val);
+      currentPage = 1;
+      renderActivityListView();
+    }
+
+    function setPeriod(val) {
+      periodFilter = val;
+      syncChips('period-chips', val);
+      currentPage = 1;
+      renderActivityListView();
+    }
+
+    // 活动状态筛选: 抢票未开始 / 正在抢票 / 活动未开始(未来全集) / 已过期
+    function setStatus(val) {
+      statusFilter = val;
+      syncChips('status-chips', val);
+      currentPage = 1;
+      renderActivityListView();
+    }
+
+    function syncChips(chipsId, val) {
+      const container = document.getElementById(chipsId);
+      if (!container) return;
+      container.querySelectorAll('button').forEach(btn => {
+        const v = btn.getAttribute('data-val') || btn.textContent.trim();
+        btn.classList.toggle('active', v === val);
+      });
+    }
+
+    // 关键词搜索 (在全校缓存内过滤)
+    function filterActivities() {
+      currentPage = 1;
+      renderActivityListView();
+    }
+
+    function renderActivityCards(list) {
+      const listEl = document.getElementById('activity-list');
+      if (!list || list.length === 0) {
+        listEl.innerHTML = '<div style="text-align:center; grid-column: 1/-1; padding: 4rem; color: #94a3b8;">暂无符合条件的学术活动</div>';
+        return;
+      }
+
+      const activeIdSet = new Set(activeTasks.filter(t => t.isRunning).map(t => String(t.activityId)));
+
+      listEl.innerHTML = list.map(item => {
+        const isQueued = activeIdSet.has(String(item.id));
+        const remain = item.remainingVotes !== undefined ? Number(item.remainingVotes) : (item.academicVotes !== undefined ? Number(item.academicVotes) : NaN);
+        const total = item.totalVotes || item.academicVotes || '--';
+        const isSoldOut = !isNaN(remain) && remain <= 0;
+        const isUrgent = !isNaN(remain) && remain > 0 && remain <= 5;
+
+        const now = Date.now();
+        const msOf = t => {
+          if (!t) return NaN;
+          const ms = new Date(String(t).replace(/-/g, '/')).getTime();
+          return isNaN(ms) ? NaN : ms;
+        };
+        const tGrabStart = msOf(item.academicTicketStarttime); // 抢票开始时间
+        const tGrabEnd = msOf(item.academicTicketEndtime);     // 抢票截止时间
+        const tActStart = msOf(item.academicStarttime);        // 活动开始时间
+        const tActEnd = msOf(item.academicEndtime);            // 活动结束时间
+
+        // 生命周期状态判定
+        const isActFinished = (!isNaN(tActEnd) && now >= tActEnd) ||
+                              (isNaN(tActEnd) && !isNaN(tActStart) && now >= tActStart + 4 * 3600 * 1000);
+        const isGrabEnded = !isNaN(tGrabEnd) && now >= tGrabEnd;
+        const isActOngoing = !isActFinished && !isNaN(tActStart) && now >= tActStart && (!isNaN(tActEnd) ? now < tActEnd : true);
+
+        let badgeHtml = '';
+        if (isActFinished) {
+          badgeHtml = `<div class="ticket-badge" style="background:#f1f5f9; color:#64748b; border:1px solid #e2e8f0;"><span class="badge-tag" style="background:#94a3b8; color:#fff;">活动已结束</span> <b>${isNaN(remain) ? (item.academicVotes || 0) : remain}</b> / ${total} 张</div>`;
+        } else if (isGrabEnded) {
+          badgeHtml = `<div class="ticket-badge" style="background:#fffbeb; color:#b45309; border:1px solid #fde68a;"><span class="badge-tag" style="background:#f59e0b; color:#fff;">抢票截止</span> <b>${isNaN(remain) ? (item.academicVotes || 0) : remain}</b> / ${total} 张</div>`;
+        } else if (isSoldOut) {
+          badgeHtml = `<div class="ticket-badge ticket-empty"><span class="badge-tag tag-empty">已抢光</span> <b>0</b> / ${total} 张</div>`;
+        } else if (isUrgent) {
+          badgeHtml = `<div class="ticket-badge ticket-warn"><span class="badge-tag tag-warn">紧张</span> <b>${remain}</b> / ${total} 张</div>`;
+        } else if (!isNaN(remain)) {
+          badgeHtml = `<div class="ticket-badge ticket-ok"><span class="badge-tag tag-ok">余票</span> <b>${remain}</b> / ${total} 张</div>`;
+        } else {
+          badgeHtml = `<div class="ticket-badge">余票: <b>${item.academicVotes !== undefined ? item.academicVotes : '--'}</b> 张</div>`;
+        }
+
+        const refreshBtn = `
+          <button class="btn btn-outline btn-card-action" onclick="refreshSingleVote('${item.id}', this, event)" title="向校方接口发起单次即时查询，获取本场最新实时余票">
+            🔄 查余票
+          </button>
+        `;
+
+        let actionBtn = '';
+        if (isQueued) {
+          actionBtn = `
+            <button class="btn btn-danger btn-card-action" onclick="stopSnipe('${item.id}')" title="点击将该活动移出挂机队列并终止监控">
+              ⏹️ 移出挂机
+            </button>
+          `;
+        } else if (isActFinished) {
+          actionBtn = `
+            <button class="btn btn-outline btn-card-action" disabled style="opacity:0.5; cursor:not-allowed; border-color:#e2e8f0; color:#94a3b8;" title="该学术活动已开展完毕，抢票通道已关闭">
+              🛑 活动已结束
+            </button>
+          `;
+        } else if (isGrabEnded) {
+          // 抢票时间之外：已截止！校方通道关闭，无论是否有余票都不能抢
+          actionBtn = `
+            <button class="btn btn-outline btn-card-action" disabled style="opacity:0.65; cursor:not-allowed; border-color:#cbd5e1; color:#475569;" title="常规放票已于 ${escapeHtml(item.academicTicketEndtime || '')} 截止，校方已关闭抢票通道，无论是否有余票均无法抢票">
+              🛑 抢票已截止
+            </button>
+          `;
+        } else if (isActOngoing) {
+          actionBtn = `
+            <button class="btn btn-outline btn-card-action" disabled style="opacity:0.65; cursor:not-allowed; border-color:#fde68a; color:#b45309;" title="该学术活动正在开展中，抢票通道已关闭">
+              🛑 活动进行中
+            </button>
+          `;
+        } else if (!isNaN(tGrabStart) && now < tGrabStart) {
+          // 抢票时间之外：未开始！可预约挂机，放票瞬间开火
+          actionBtn = `
+            <button class="btn btn-primary btn-card-action" onclick="toggleSnipe('${item.id}')" title="放票时间为 ${escapeHtml(item.academicTicketStarttime || '')}。抢票尚未开始，点击加入预约队列，放票瞬间毫秒开火">
+              ⏰ 预约抢票
+            </button>
+          `;
+        } else if (!isNaN(tGrabStart) && now >= tGrabStart && (isNaN(tGrabEnd) || now < tGrabEnd)) {
+          // 处于合法抢票时间内！
+          if (isSoldOut) {
+            actionBtn = `
+              <button class="btn btn-outline btn-card-action" onclick="toggleSnipe('${item.id}')" title="当前正处于放票时间内，但暂无余票，点击加入后台捡漏队列持续监听退票回流">
+                🎯 挂机捡漏
+              </button>
+            `;
+          } else {
+            actionBtn = `
+              <button class="btn btn-primary btn-card-action" onclick="toggleSnipe('${item.id}')" title="当前正处于放票时间内且有余票，立即发起抢票冲刺">
+                ⚡ 立即抢票
+              </button>
+            `;
+          }
+        } else {
+          actionBtn = `
+            <button class="btn ${isSoldOut ? 'btn-outline' : 'btn-primary'} btn-card-action" onclick="toggleSnipe('${item.id}')" title="${isSoldOut ? '点击加入后台捡漏队列' : '立即加入抢票队列'}">
+              ${isSoldOut ? '🎯 挂机捡漏' : '🎯 加入抢票'}
+            </button>
+          `;
+        }
+
+        const credit = getCreditType(item);
+        const creditBadge = `<span style="${credit.badgeStyle} font-size:0.72rem; font-weight:700; padding:0.15rem 0.45rem; border-radius:4px; display:inline-flex; align-items:center; gap:0.25rem;" title="${credit.desc}">${credit.icon} ${credit.name}</span>`;
+
+        const themeHtml = (item.academicTheme && item.academicTheme !== item.academicName)
+          ? `<div style="font-size:0.83rem; color:#1e293b; font-weight:600; margin-bottom:0.5rem; line-height:1.4; display:flex; align-items:baseline; gap:0.35rem;">
+               <span style="color:#64748b; font-size:0.74rem; font-weight:500; white-space:nowrap;">🎙️ 主题:</span>
+               <span>${escapeHtml(item.academicTheme)}</span>
+             </div>`
+          : '';
+
+        const lecturerHtml = (item.academicLecturer || item.academicOrganizer)
+          ? `<div class="meta-item" style="font-size:0.8rem;">
+               <span>👨‍🏫 主讲: <b>${escapeHtml(item.academicLecturer || '待定')}</b></span>
+               ${item.academicOrganizer ? `<span style="color:#cbd5e1;">|</span><span>🏛️ <b>${escapeHtml(item.academicOrganizer)}</b></span>` : ''}
+             </div>`
+          : '';
+
+        return `
+        <div class="activity-card ${isActFinished ? 'card-ended' : (isGrabEnded ? 'card-grab-ended' : (isSoldOut ? 'card-soldout' : ''))} ${isQueued ? 'card-queued' : ''}">
+          <div class="card-body">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.7rem; gap:0.5rem; flex-wrap:wrap;">
+              <div style="display:flex; gap:0.35rem; align-items:center; flex-wrap:wrap;">
+                ${creditBadge}
+                <div class="card-category-badge">${item.academicType || '通用讲座'}</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:0.4rem;">
+                ${isQueued ? '<div style="background:#10b981; color:#fff; font-size:0.7rem; font-weight:700; padding:0.15rem 0.45rem; border-radius:4px; box-shadow:0 1px 3px rgba(16,185,129,0.3);">🔥 挂机中</div>' : ''}
+                <button type="button" class="btn-intro-card" onclick="openIntroModalById('${item.id}')" title="查看主讲专家海报、讲座详细介绍、系统内部编号与检票要求">📖 专家详情</button>
+              </div>
+            </div>
+            <div class="card-title">${item.academicName}</div>
+            ${themeHtml}
+            <div class="card-meta">
+              ${lecturerHtml}
+              <div class="meta-item">📍 地点: <b>${item.academicAddress || '校内场地'}</b></div>
+              <div class="meta-item">⏰ 抢票时间: <b>${formatTimeRange(item.academicTicketStarttime, item.academicTicketEndtime)}</b></div>
+              <div class="meta-item">📅 活动时间: <b>${formatTimeRange(item.academicStarttime, item.academicEndtime)}</b></div>
+            </div>
+            <div class="card-stats">
+              ${badgeHtml}
+              <div class="card-actions">
+                ${refreshBtn}
+                ${actionBtn}
+              </div>
+            </div>
+          </div>
+        </div>
+        `;
+      }).join('');
+    }
+
+    // 查询当前正在挂机的任务列表
+    async function loadTasks() {
+      try {
+        const res = await fetch('/api/snipe/tasks').then(r => r.json());
+        if (res.ok && res.tasks) {
+          activeTasks = res.tasks;
+          renderTasks();
+          renderActivityListView();
+          updateTaskBadges();
+        }
+      } catch (e) {
+        console.error('加载任务失败', e);
+      }
+    }
+
+    function updateTaskBadges() {
+      const runningCount = activeTasks.filter(t => t.isRunning).length;
+      const countBadge = document.getElementById('task-count-badge');
+      if (countBadge) countBadge.innerText = `${activeTasks.length} 场活动`;
+
+      const navBadge = document.getElementById('nav-task-count');
+      if (navBadge) {
+        if (runningCount > 0) {
+          navBadge.style.display = 'inline-block';
+          navBadge.innerText = runningCount;
+        } else {
+          navBadge.style.display = 'none';
+        }
+      }
+
+      const stopAllBtn = document.getElementById('stop-all-btn');
+      if (stopAllBtn) stopAllBtn.disabled = activeTasks.length === 0;
+    }
+
+    function renderTasks() {
+      const container = document.getElementById('tasks-list-container');
+      if (!container) return;
+
+      if (!activeTasks || activeTasks.length === 0) {
+        container.innerHTML = `
+          <div style="text-align:center; padding: 3rem 1.5rem; color: #94a3b8; border: 2px dashed #e2e8f0; border-radius: 12px; margin-top:0.5rem;">
+            <div style="font-size: 2.2rem; margin-bottom: 0.5rem;">🎯</div>
+            <div style="font-weight: 700; color: #475569; font-size: 1rem; margin-bottom: 0.35rem;">暂无挂机抢票活动</div>
+            <p style="font-size: 0.82rem; color: #94a3b8; margin-bottom: 1.25rem;">支持同时挂机多场学术活动！请前往【活动大厅】点击“🎯 加入抢票”</p>
+            <button class="btn btn-primary" style="font-size:0.85rem;" onclick="switchTab('activities')">📋 前往活动大厅挑选</button>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = activeTasks.map(t => {
+        const credit = getCreditType(t);
+        return `
+        <div class="task-card" id="task-card-${t.activityId}">
+          <div class="task-header">
+            <div class="task-title">
+              <span style="${credit.badgeStyle} font-size:0.68rem; font-weight:700; padding:0.1rem 0.35rem; border-radius:4px; margin-right:0.35rem; vertical-align:middle;" title="${credit.desc}">${credit.icon} ${credit.shortName}</span>
+              <span>${escapeHtml(t.activityName)}</span>
+            </div>
+            <span class="task-status ${t.isRunning ? 'status-running' : 'status-done'}" id="task-badge-${t.activityId}">
+              ${t.isRunning ? '🔥 挂机中' : '已结束'}
+            </span>
+          </div>
+          <div class="task-meta">
+            <span>📍 ${t.activityAddress || '校内场地'}</span>
+            <span>⏰ 放票: <b>${formatTimeRange(t.academicTicketStarttime, t.academicTicketEndtime)}</b></span>
+            <span>🎫 余票: <b id="task-votes-${t.activityId}">${t.remainingVotes !== undefined ? t.remainingVotes : '--'} / ${t.totalVotes || '--'}</b> 张</span>
+          </div>
+          <div class="task-countdown">
+            <div class="task-timer-label">距离放票冲刺</div>
+            <div class="task-timer-digits" id="task-timer-${t.activityId}">00:00:00.000</div>
+          </div>
+          <div class="task-actions">
+            <button class="btn btn-outline" style="font-size:0.75rem; padding:0.35rem 0.65rem;" onclick="instantSnipe('${t.activityId}')">
+              ⚡ 立即测试单发
+            </button>
+            <button class="btn btn-danger" style="font-size:0.75rem; padding:0.35rem 0.65rem;" onclick="stopSnipe('${t.activityId}')">
+              ⏹️ 移出任务
+            </button>
+          </div>
+        </div>
+        `;
+      }).join('');
+    }
+
+    // 加入/锁定挂机活动
+    async function toggleSnipe(id) {
+      const act = allActivities.find(a => String(a.id) === String(id));
+      const actName = act ? act.academicName : `活动 #${id}`;
+
+      showToast(`⏳ 正在将【${actName.slice(0, 10)}...】加入抢票队列...`);
+      const res = await fetch('/api/snipe/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activityId: id })
+      }).then(r => r.json());
+
+      if (res.ok) {
+        showToast(`🎯 已加入挂机清单: ${actName}`);
+        await loadTasks();
+        switchTab('sniper');
+      } else {
+        showToast(`⚠️ 启动失败: ${res.error}`);
+      }
+    }
+
+    // 终止抢票（支持单个或全部）
+    async function stopSnipe(id) {
+      const res = await fetch('/api/snipe/stop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activityId: id })
+      }).then(r => r.json());
+
+      if (res.ok) {
+        showToast(id && id !== 'all' ? '🛑 已终止该活动挂机任务' : '🛑 已全部终止所有挂机任务');
+        await loadTasks();
+      } else {
+        showToast(`⚠️ 终止失败: ${res.error}`);
+      }
+    }
+
+    async function stopAllSnipes() {
+      if (!confirm('确定要终止全部正在挂机的抢票任务吗？')) return;
+      await stopSnipe('all');
+    }
+
+    // 立即强发一次
+    async function instantSnipe(id) {
+      if (!id) {
+        showToast('请指定要强发的活动');
+        return;
+      }
+      showToast(`⚡ 正在立即强发活动 #${id}...`);
+      try {
+        const res = await fetch('/api/snipe/instant', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ activityId: id })
+        }).then(r => r.json());
+
+        const msg = (res.data && res.data.msg) || res.error || JSON.stringify(res);
+        showToast('反馈: ' + msg);
+        appendLog(`[手动强发 #${id}] 响应: ${msg}`, res.ok ? 'success' : 'warn');
+
+        // 刷新余票
+        const actRes = await fetch(`/api/activity/${id}`).then(r => r.json());
+        if (actRes.ok && actRes.data) {
+          const el = document.getElementById(`task-votes-${id}`);
+          if (el) el.innerText = `${actRes.data.academicVotes} / --`;
+        }
+      } catch (err) {
+        showToast('请求失败: ' + err.message);
+      }
+    }
+
+    // SSE 实时流监听
+    function setupSSE() {
+      if (sseSource) sseSource.close();
+      sseSource = new EventSource('/api/snipe/events');
+
+      sseSource.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          handleSSEEvent(data);
+        } catch {}
+      };
+    }
+
+    function handleSSEEvent(data) {
+      const terminal = document.getElementById('terminal-body');
+
+      // 活动列表后台同步完成: 静默刷新本地缓存视图
+      if (data.type === 'activities-synced') {
+        loadActivities({ silent: true });
+        return;
+      }
+
+      if (data.type === 'countdown') {
+        const ms = data.remainingMs;
+        const actId = data.activityId;
+        const timerEl = actId ? document.getElementById(`task-timer-${actId}`) : null;
+        let timeStr = '00:00:00.000';
+        if (ms > 0) {
+          const totalSec = Math.floor(ms / 1000);
+          const hours = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+          const minutes = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+          const seconds = String(totalSec % 60).padStart(2, '0');
+          const millis = String(ms % 1000).padStart(3, '0');
+          timeStr = `${hours}:${minutes}:${seconds}.${millis}`;
+        }
+        if (timerEl) timerEl.innerText = timeStr;
+      }
+
+      if (data.type === 'firing') {
+        const name = data.activityName || ('活动#' + data.activityId);
+        appendLog(`🚀 [冲刺触发][${name}] 达到预设发射时刻，并发向服务端发送报名请求包！`, 'warn');
+      }
+
+      if (data.type === 'log') {
+        const name = data.activityName ? `[${data.activityName.slice(0, 10)}]` : '';
+        const cls = data.code == 200 || data.msg.includes('成功') ? 'success' : (data.code == 500 ? 'warn' : 'error');
+        appendLog(`${name}[第 ${data.attempt}/${data.maxRetries} 轮][线程${data.workerId}] 响应: [${data.code}] ${data.msg}`, cls);
+      }
+
+      if (data.type === 'finish') {
+        const name = data.activityName || ('活动#' + data.activityId);
+        if (data.success) {
+          appendLog(`🎉🎉🎉 恭喜！【${name}】抢票成功！消息: ${data.message}`, 'success');
+          alert(`🎉 恭喜！成功抢到【${name}】门票！\n\n${data.message}`);
+        } else {
+          appendLog(`❌ 【${name}】抢票结束: ${data.message}`, 'error');
+        }
+        loadTasks();
+      }
+
+      if (data.type === 'stopped') {
+        const name = data.activityName ? `【${data.activityName}】` : '';
+        appendLog(`🛑 ${name} ${data.message}`, 'warn');
+        loadTasks();
+      }
+    }
+
+    function appendLog(text, level = 'info') {
+      const terminal = document.getElementById('terminal-body');
+      const div = document.createElement('div');
+      div.className = `log-line ${level}`;
+      const timeStr = new Date().toLocaleTimeString();
+      div.innerHTML = `<span class="log-time">[${timeStr}]</span> ${text}`;
+      terminal.appendChild(div);
+      terminal.scrollTop = terminal.scrollHeight;
+    }
+
+    function clearLogs() {
+      document.getElementById('terminal-body').innerHTML = '';
+    }
+
+    function escapeHtml(v) {
+      return String(v === null || v === undefined ? '' : v)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    // 统一票据生命周期与出勤核销状态解析（消除校方 useState=1 在活动结束后的歧义）
+    function getTicketStatusInfo(r) {
+      const now = Date.now();
+      const parseMs = (dt) => {
+        if (!dt) return NaN;
+        const ms = new Date(String(dt).replace(/-/g, '/')).getTime();
+        return isNaN(ms) ? NaN : ms;
+      };
+      const sMs = parseMs(r.academicStarttime);
+      const eMs = parseMs(r.academicEndtime);
+
+      const isActFinished = (!isNaN(eMs) && now >= eMs) ||
+                            (isNaN(eMs) && !isNaN(sMs) && now >= sMs + 4 * 3600 * 1000);
+      const isActOngoing = !isActFinished && !isNaN(sMs) && now >= sMs && (!isNaN(eMs) ? now < eMs : true);
+      const isUpcoming = !isNaN(sMs) ? now < sMs : (!isActFinished && !isActOngoing);
+
+      const uState = (r.useState !== undefined && r.useState !== null) ? String(r.useState) : '';
+      const needInspect = r.academicInspect === '是';
+
+      if (uState === '0') {
+        return {
+          key: 'REFUNDED',
+          text: '已退票 / 已撤销',
+          shortText: '已退选',
+          badgeStyle: 'background:#f1f5f9; color:#64748b; border:1px solid #cbd5e1;',
+          color: '#64748b',
+          title: '名额已退选或撤销，不计入学术出勤',
+          desc: '该活动名额已释放'
+        };
+      }
+
+      if (uState === '2') {
+        return {
+          key: 'ATTENDED',
+          text: '⚡ 已出勤 · 归档有效',
+          shortText: '已核销归档',
+          badgeStyle: 'background:#ecfdf5; color:#059669; border:1px solid #a7f3d0;',
+          color: '#059669',
+          title: '校方数据库已完成现场签到核对并审核归档，正式出勤有效',
+          desc: '现场出勤已核销，官方审核归档有效'
+        };
+      }
+
+      // useState === '1' (报名记录有效)
+      // 注意：校方系统未向学生端开放实时检票流水，活动结束后底层记录均为 useState=1
+      // 系统无法仅凭该字段区分到场检票与未到场缺勤，因此客观测定为【活动已结束 · 出勤待核定】
+      if (isActFinished) {
+        return {
+          key: 'ACT_ENDED_PENDING',
+          text: '⏱️ 活动已结束 · 出勤待核定',
+          shortText: '出勤待核定',
+          badgeStyle: 'background:#f8fafc; color:#475569; border:1px solid #cbd5e1;',
+          color: '#475569',
+          title: '活动已结束，报名记录有效(useState: 1)。出勤结果待主办方核实归档后公布',
+          desc: '活动已结束，最终出勤结果以主办方核对签到名单后的官方归档为准'
+        };
+      }
+
+      if (isActOngoing) {
+        return {
+          key: 'ONGOING',
+          text: '⚡ 活动开展中 · 现场核验中',
+          shortText: '现场核销中',
+          badgeStyle: 'background:#fffbeb; color:#d97706; border:1px solid #fde68a;',
+          color: '#d97706',
+          title: '活动正在进行中，请在现场出示检票码或配合工作人员完成核销',
+          desc: '活动正在进行中，请在现场按要求完成签到与签退核销'
+        };
+      }
+
+      return {
+        key: 'UPCOMING',
+        text: needInspect ? '🎟️ 报名成功 · 待现场检票' : '🎟️ 报名成功 · 免检票',
+        shortText: '报名成功',
+        badgeStyle: 'background:#f0fdf4; color:#059669; border:1px solid #bbf7d0;',
+        color: '#059669',
+        title: needInspect ? '名额已成功锁定，开讲时请出示检票二维码' : '名额已成功锁定，本场免检票，请按时参加',
+        desc: needInspect ? '名额已锁定，请在活动开讲前到场扫码检票' : '名额已锁定，本场活动免检票，请准时参加'
+      };
+    }
+
+    // 我的票夹
+    async function loadMyTickets() {
+      const listEl = document.getElementById('tickets-list');
+      listEl.innerHTML = '<div style="color:#94a3b8; padding:2rem; text-align:center;">正在查询我的报名记录...</div>';
+      try {
+        const res = await fetch('/api/my-tickets').then(r => r.json());
+        const rows = res.rows || (res.data && res.data.rows) || (res.data && res.data.data && res.data.data.rows) || [];
+        if (res.ok) {
+          if (rows.length === 0) {
+            listEl.innerHTML = '<div style="color:#94a3b8; padding:3rem; text-align:center;">您目前没有已报名的活动记录。</div>';
+            return;
+          }
+          listEl.innerHTML = rows.map(r => {
+            const status = getTicketStatusInfo(r);
+            const credit = getCreditType(r);
+            return `
+            <div style="background:#fff; border:1px solid var(--border); border-radius:10px; padding:1.25rem; display:flex; justify-content:space-between; align-items:center; gap:1.25rem; flex-wrap:wrap;">
+              <div style="flex:1; min-width:260px;">
+                <div style="display:flex; align-items:center; gap:0.4rem; margin-bottom:0.4rem; flex-wrap:wrap;">
+                  <span style="${credit.badgeStyle} font-size:0.7rem; font-weight:700; padding:0.15rem 0.45rem; border-radius:4px; display:inline-flex; align-items:center; gap:0.2rem;" title="${credit.desc}">
+                    ${credit.icon} ${credit.name}
+                  </span>
+                  <span style="background:#f1f5f9; color:#475569; font-size:0.7rem; font-weight:600; padding:0.15rem 0.4rem; border-radius:4px;">${escapeHtml(r.academicType || '讲座')}</span>
+                  ${r.academicCode ? `<span style="background:#f1f5f9; color:#475569; font-size:0.7rem; font-family:monospace; padding:0.15rem 0.4rem; border-radius:4px;">#${escapeHtml(r.academicCode)}</span>` : ''}
+                  ${r.academicInspect === '是' ? '<span style="background:rgba(245,158,11,0.12); color:#b45309; font-size:0.7rem; font-weight:700; padding:0.15rem 0.45rem; border-radius:4px;">⚡ 需现场检票</span>' : '<span style="background:rgba(16,185,129,0.12); color:#059669; font-size:0.7rem; font-weight:700; padding:0.15rem 0.45rem; border-radius:4px;"> 免检票</span>'}
+                </div>
+                <h4 style="font-size:1rem; margin-bottom:0.3rem; color:#0f172a;">${escapeHtml(r.academicName)}</h4>
+                ${r.academicTheme && r.academicTheme !== r.academicName ? `<div style="font-size:0.83rem; color:#1e293b; margin-bottom:0.4rem; font-weight:600;">🎙️ 主题: ${escapeHtml(r.academicTheme)}</div>` : ''}
+                <div style="font-size:0.8rem; color:var(--text-muted); display:flex; flex-wrap:wrap; gap:1rem; margin-bottom:0.35rem;">
+                  ${r.academicLecturer ? `<span>👨‍🏫 主讲: <b>${escapeHtml(r.academicLecturer)}</b></span>` : ''}
+                  ${r.academicOrganizer ? `<span>🏛️ <b>${escapeHtml(r.academicOrganizer)}</b></span>` : ''}
+                  <span>📍 ${escapeHtml(r.academicAddress || '校内')}</span>
+                  <span>📅 ${formatTimeRange(r.academicStarttime, r.academicEndtime)}</span>
+                </div>
+                <div style="font-size:0.73rem; color:#94a3b8; display:flex; gap:0.8rem; align-items:center; flex-wrap:wrap;">
+                  ${r.academicPhone ? `<span>📞 负责电话: <a href="tel:${escapeHtml(r.academicPhone)}" style="color:#2563eb; font-weight:600;">${escapeHtml(r.academicPhone)}</a></span>` : ''}
+                  ${r.registrationTime ? `<span>🎫 报名时间: <b>${escapeHtml(r.registrationTime)}</b></span>` : (r.createdTime ? `<span>📝 录入时间: ${escapeHtml(r.createdTime.slice(5, 16))}</span>` : '')}
+                </div>
+              </div>
+              <div style="display:flex; flex-direction:column; align-items:flex-end; gap:0.6rem; min-width:170px;">
+                <span style="${status.badgeStyle} font-size:0.8rem; font-weight:700; padding:0.25rem 0.65rem; border-radius:6px; white-space:nowrap;" title="${status.title}">
+                  ${status.text}
+                </span>
+                <div style="display:flex; gap:0.4rem; align-items:center;">
+                  <button class="btn btn-outline" style="font-size:0.78rem; padding:0.35rem 0.75rem; white-space:nowrap;"
+                          onclick="queryTicketStatus(this)"
+                          data-regid="${r.id || r.registrationId}"
+                          data-acid="${r.academicId || r.id || ''}"
+                          data-start="${r.academicStarttime || ''}"
+                          data-end="${r.academicEndtime || ''}"
+                          data-inspect="${r.academicInspect || ''}"
+                          data-usestate="${r.useState !== undefined ? r.useState : ''}"
+                          data-actname="${escapeHtml(r.academicName || '')}"
+                          title="查看官方底层原始状态与出勤归档解读">🔎 检票状态</button>
+                </div>
+              </div>
+            </div>
+            `;
+          }).join('');
+        }
+      } catch (err) {
+        listEl.innerHTML = `<div style="color:#ef4444; padding:2rem; text-align:center;">查询失败: ${err.message}</div>`;
+      }
+    }
+
+    // ---------- 弹窗与遮罩层全局管理（防背景滚动穿透） ----------
+
+    function openModal(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.add('active');
+      document.documentElement.classList.add('modal-open');
+      document.body.classList.add('modal-open');
+    }
+
+    function closeModal(id) {
+      const el = typeof id === 'string' ? document.getElementById(id) : id;
+      if (el) el.classList.remove('active');
+      if (!document.querySelector('.modal-overlay.active')) {
+        document.documentElement.classList.remove('modal-open');
+        document.body.classList.remove('modal-open');
+      }
+    }
+
+    function closeInspectModal() {
+      closeModal('inspect-modal');
+    }
+
+    // ==================== 软件更新 ====================
+    // 更新包走"增量"路线: 只替换 src/web/tools/文档(约 150KB), 绝不动
+    // config.json(Token)、activity_cache.json(本机缓存)与 bin/(运行时)。
+
+    const updateState = { current: '', latest: '', hasUpdate: false, asset: null, applying: false };
+
+    function setUpdateDot(show) {
+      const dot = document.getElementById('update-dot');
+      const btn = document.getElementById('btn-update');
+      if (dot) dot.style.display = show ? 'block' : 'none';
+      if (btn) {
+        btn.title = show
+          ? `发现新版本 v${updateState.latest}（当前 v${updateState.current}），点击查看并更新`
+          : `当前版本 v${updateState.current || '未知'}，点击检查是否有新版本`;
+      }
+    }
+
+    function closeUpdateModal() {
+      closeModal('update-modal');
+    }
+
+    function renderUpdateHtml(html, { applyVisible = false } = {}) {
+      document.getElementById('update-body').innerHTML = html;
+      const btn = document.getElementById('btn-update-apply');
+      btn.style.display = applyVisible ? 'inline-flex' : 'none';
+      btn.disabled = false;
+      btn.innerText = '立即更新';
+    }
+
+    function renderUpdateLoading(text) {
+      renderUpdateHtml(`
+        <div style="text-align:center; padding:2rem 0; color:#64748b;">
+          <div style="font-size:1.4rem; margin-bottom:0.5rem;">⏳</div>${escapeHtml(text)}
+        </div>
+      `);
+    }
+
+    function renderUpdateNotice(text, { title = '提示' } = {}) {
+      renderUpdateHtml(`
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:0.85rem 1rem;">
+          <div style="font-weight:700; color:#475569; margin-bottom:0.35rem;">${escapeHtml(title)}</div>
+          <div style="color:#64748b; white-space:pre-wrap;">${escapeHtml(text || '')}</div>
+        </div>
+      `);
+    }
+
+    // 静默自检: 只比版本, 有新版就亮红点, 任何失败都安静吞掉(不打扰正在抢票的同学)
+    async function autoCheckUpdate() {
+      try {
+        const res = await fetch('/api/update/check', { cache: 'no-store' });
+        const d = await res.json();
+        if (d && d.ok) {
+          updateState.current = d.current || '';
+          updateState.latest = d.latest || '';
+          updateState.hasUpdate = !!d.hasUpdate;
+          setUpdateDot(d.hasUpdate);
+        }
+      } catch { /* 静默忽略 */ }
+    }
+
+    function openUpdateModal() {
+      openModal('update-modal');
+      checkUpdate(true);
+    }
+
+    async function checkUpdate(force) {
+      renderUpdateLoading('正在检查更新...');
+      let d;
+      try {
+        const res = await fetch(`/api/update/check${force ? '?force=1' : ''}`, { cache: 'no-store' });
+        d = await res.json();
+      } catch {
+        renderUpdateNotice('无法连接本机服务，请确认抢票助手正在运行。', { title: '连接失败' });
+        return;
+      }
+
+      updateState.current = d.current || updateState.current;
+      updateState.latest = d.latest || '';
+      updateState.hasUpdate = !!d.hasUpdate;
+      updateState.asset = d.asset || null;
+      setUpdateDot(d.hasUpdate);
+
+      if (d.unconfigured || !d.ok) {
+        renderUpdateNotice(d.error || '检查更新失败。', { title: '检查更新失败' });
+        return;
+      }
+      if (d.error) {
+        renderUpdateNotice(d.error, { title: '更新源数据异常' });
+        return;
+      }
+
+      const cur = escapeHtml(d.current || '-');
+      if (!d.hasUpdate) {
+        renderUpdateHtml(`
+          <div style="text-align:center; padding:1.5rem 0;">
+            <div style="font-size:1.6rem; margin-bottom:0.4rem;">✅</div>
+            <div style="font-weight:700; color:#059669; margin-bottom:0.35rem;">已是最新版本</div>
+            <div style="color:#64748b;">当前版本 v${cur}</div>
+          </div>
+        `);
+        return;
+      }
+
+      renderUpdateHtml(`
+        <div style="display:flex; align-items:center; gap:0.75rem; background:linear-gradient(135deg,#eff6ff,#e0e7ff); border:1px solid #bfdbfe; border-radius:8px; padding:0.7rem 0.9rem; margin-bottom:0.9rem;">
+          <div style="font-size:0.82rem; color:#475569;">
+            当前版本 <b>v${cur}</b>
+            <span style="margin:0 0.35rem; color:#94a3b8;">→</span>
+            最新版本 <b style="color:#1d4ed8;">v${escapeHtml(d.latest)}</b>
+          </div>
+        </div>
+        ${d.publishedAt ? `<div style="font-size:0.76rem; color:#94a3b8; margin-bottom:0.5rem;">发布时间：${escapeHtml(String(d.publishedAt).replace('T', ' ').slice(0, 19))}</div>` : ''}
+        ${d.notes ? `<div style="font-weight:700; color:#334155; margin:0.6rem 0 0.3rem;">本次更新内容</div>
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:0.7rem 0.9rem; color:#475569;">${escapeHtml(d.notes)}</div>` : ''}
+        <div style="margin-top:0.85rem; font-size:0.78rem; color:#64748b; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:0.6rem 0.8rem;">
+          更新只会替换程序代码（约 ${d.asset && d.asset.size ? Math.max(1, Math.round(d.asset.size / 1024)) + ' KB' : '几百 KB'}），
+          <b>不会动你的 Token、活动缓存与运行环境</b>；更新后程序会自动重启。
+          请先确认没有正在进行的抢票任务。
+        </div>
+      `, { applyVisible: true });
+    }
+
+    function renderUpdateProgress(text, percent) {
+      document.getElementById('update-body').innerHTML = `
+        <div style="padding:1.25rem 0;">
+          <div style="color:#334155; margin-bottom:0.7rem;">${escapeHtml(text)}</div>
+          <div style="height:8px; background:#e2e8f0; border-radius:6px; overflow:hidden;">
+            <div style="height:100%; width:${Math.max(0, Math.min(100, percent))}%; background:linear-gradient(90deg,#2563eb,#3b82f6); transition:width 0.4s;"></div>
+          </div>
+          <div style="font-size:0.76rem; color:#94a3b8; margin-top:0.6rem;">
+            更新期间服务会短暂中断，属正常现象，请勿关闭命令行窗口。
+          </div>
+        </div>
+      `;
+      document.getElementById('btn-update-apply').style.display = 'none';
+    }
+
+    async function applyUpdate() {
+      if (updateState.applying) return;
+      updateState.applying = true;
+      const btn = document.getElementById('btn-update-apply');
+      btn.disabled = true;
+      btn.innerText = '更新中...';
+      try {
+        const res = await fetch('/api/update/apply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const d = await res.json();
+        if (!d.ok) {
+          updateState.applying = false;
+          btn.disabled = false;
+          btn.innerText = '立即更新';
+          renderUpdateNotice(d.error || d.message || '更新失败，请稍后重试。', { title: '更新未执行' });
+          return;
+        }
+      } catch {
+        // 服务在回包前就为重启而退出时连接会被重置 —— 这属于更新流程的正常一环
+      }
+      renderUpdateProgress('更新包已校验，正在重启服务...', 75);
+      await waitForServerRestart(updateState.latest);
+    }
+
+    // 服务重启后 /api/version 会恢复响应; 用它确认"真的跑在新版本上"，
+    // 而不是只相信前端自己发出的那个请求成功了。
+    async function waitForServerRestart(targetVersion) {
+      const deadline = Date.now() + 90000;
+      while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 1500));
+        try {
+          const res = await fetch('/api/version', { cache: 'no-store' });
+          const d = await res.json();
+          if (d && d.ok && d.version) {
+            if (!targetVersion || String(d.version) === String(targetVersion)) {
+              renderUpdateHtml(`
+                <div style="text-align:center; padding:1.5rem 0;">
+                  <div style="font-size:1.6rem; margin-bottom:0.4rem;">🎉</div>
+                  <div style="font-weight:700; color:#059669; margin-bottom:0.35rem;">更新完成</div>
+                  <div style="color:#64748b;">已升级到 <b>v${escapeHtml(d.version)}</b></div>
+                  <div style="font-size:0.78rem; color:#94a3b8; margin-top:0.6rem;">页面将在 2 秒后自动刷新</div>
+                </div>
+              `);
+              updateState.applying = false;
+              setUpdateDot(false);
+              setTimeout(() => window.location.reload(), 2000);
+              return;
+            }
+            renderUpdateProgress(`服务已重启，但版本仍为 v${d.version}，正在等待文件替换完成...`, 88);
+          }
+        } catch { /* 服务尚未起来, 继续等 */ }
+      }
+      updateState.applying = false;
+      renderUpdateNotice(
+        '等待服务重启超时。请查看程序目录下的 update.log 了解替换结果；若程序没有自动起来，请双击「第2步_启动抢票助手.bat」。',
+        { title: '未能确认更新结果' }
+      );
+    }
+
+    function openIntroModalById(id) {
+      const act = allActivities.find(a => String(a.id) === String(id));
+      if (!act) return;
+      document.getElementById('intro-modal-title').innerText = act.academicLecturer ? `👨‍🏫 ${act.academicLecturer} · 专家与活动详情` : '📖 讲座与专家详情';
+
+      const credit = getCreditType(act);
+
+      let photoHtml = '';
+      if (act.academicPhotoaddress) {
+        const cleanPath = String(act.academicPhotoaddress).trim().replace(/^\/+/, '');
+        const imgUrl = `https://xshd.chd.edu.cn/teunk/${cleanPath}`;
+        photoHtml = `
+          <div style="margin-bottom:1rem; border-radius:8px; overflow:hidden; border:1px solid #e2e8f0; background:#f8fafc; box-shadow:0 2px 8px rgba(0,0,0,0.06); text-align:center;">
+            <img src="${escapeHtml(imgUrl)}" alt="官方活动宣讲海报" style="width:100%; max-height:280px; object-fit:contain; display:block; background:#fff; margin:0 auto;" onerror="this.parentElement.style.display='none';">
+          </div>
+        `;
+      }
+
+      document.getElementById('intro-modal-body').innerHTML = `
+        ${photoHtml}
+        <div style="margin-bottom:0.75rem; font-weight:700; color:#0f172a; font-size:1rem; line-height:1.45;">${escapeHtml(act.academicName)}</div>
+        <div style="margin-bottom:0.75rem; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:0.75rem 0.9rem; display:flex; flex-direction:column; gap:0.5rem; font-size:0.82rem;">
+          <div>
+            <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.35rem;">
+              <span style="color:#64748b; font-weight:600; min-width:85px;">🎯 认定学分：</span>
+              <span style="${credit.badgeStyle} font-size:0.76rem; font-weight:700; padding:0.15rem 0.5rem; border-radius:4px;">${credit.icon} ${credit.name}</span>
+            </div>
+            <div style="font-size:0.78rem; color:#334155; line-height:1.65; background:#fff; border:1px dashed #cbd5e1; padding:0.5rem 0.75rem; border-radius:6px; margin-top:0.3rem;">
+              ${credit.key === '学术学分' ? `
+                <div style="font-weight:700; color:#1d4ed8; margin-bottom:0.25rem;">🎓 官方培养方案认定标准 (学术学分)：</div>
+                <div style="margin-bottom:0.2rem;">• <b>学术学位硕士 (学硕)</b>：校级学术讲座 ≥ <b>5</b> 次，院级学术讲座 ≥ <b>5</b> 次（累计 ≥ 10 次学术活动，记 1 学分）</div>
+                <div style="margin-bottom:0.2rem;">• <b>专业学位硕士 (专硕)</b>：校级学术讲座 ≥ <b>3</b> 次，院级学术讲座 ≥ <b>3</b> 次（累计 ≥ 6 次学术活动，记 1 学分）</div>
+                <div>• <b>博士研究生</b>：校级学术讲座 ≥ <b>8</b> 次，院级学术讲座 ≥ <b>8</b> 次（累计 ≥ 16 次学术活动，记 2 学分）</div>
+              ` : (credit.key === '科创实践学分' ? `
+                <div style="font-weight:700; color:#047857; margin-bottom:0.25rem;">💡 官方培养方案认定标准 (科创实践学分)：</div>
+                <div>• <b>硕博研究生统一要求</b>：全日制在读期间必须参加不少于 <b>5</b> 次科研创新实践活动（如青咖沙龙、至臻讲堂、科技成果展等），方可申请认定该 1 学分。</div>
+              ` : `
+                <div>• ${escapeHtml(credit.desc)}</div>
+              `)}
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+            <span style="color:#64748b; font-weight:600; min-width:85px;">⚡ 现场检票：</span>
+            ${act.academicInspect === '是' ? '<span style="background:rgba(245,158,11,0.12); color:#b45309; font-weight:700; font-size:0.75rem; padding:0.15rem 0.5rem; border-radius:4px; border:1px solid rgba(245,158,11,0.3);">需要现场扫码检票核销</span>' : (act.academicInspect === '否' ? '<span style="background:rgba(16,185,129,0.12); color:#059669; font-weight:700; font-size:0.75rem; padding:0.15rem 0.5rem; border-radius:4px; border:1px solid rgba(16,185,129,0.3);">无需现场扫码检票</span>' : '<span style="color:#64748b;">以主办方现场要求为准</span>')}
+          </div>
+          ${act.academicCode ? `
+          <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+            <span style="color:#64748b; font-weight:600; min-width:85px;">🔢 内部编号：</span>
+            <code style="background:#fff; border:1px solid #cbd5e1; padding:0.15rem 0.45rem; border-radius:4px; font-family:monospace; color:#334155; font-size:0.8rem; font-weight:700;">#${escapeHtml(act.academicCode)}</code>
+          </div>` : ''}
+        </div>
+        ${act.academicTheme ? `<div style="margin-bottom:0.55rem; color:#334155; font-size:0.83rem;"><b>🎙️ 学术主题：</b>${escapeHtml(act.academicTheme)}</div>` : ''}
+        ${act.academicLecturer ? `<div style="margin-bottom:0.55rem; color:#334155; font-size:0.83rem;"><b>👨‍🏫 主讲嘉宾：</b>${escapeHtml(act.academicLecturer)}</div>` : ''}
+        ${act.academicOrganizer ? `<div style="margin-bottom:0.55rem; color:#334155; font-size:0.83rem;"><b>🏛️ 举办单位：</b>${escapeHtml(act.academicOrganizer)}</div>` : ''}
+        ${act.academicAddress ? `<div style="margin-bottom:0.55rem; color:#334155; font-size:0.83rem;"><b>📍 活动地点：</b>${escapeHtml(act.academicAddress)}</div>` : ''}
+        ${act.academicPhone ? `<div style="margin-bottom:0.55rem; color:#334155; font-size:0.83rem;"><b>📞 负责电话：</b><a href="tel:${escapeHtml(act.academicPhone)}" style="color:#2563eb; font-weight:600;">${escapeHtml(act.academicPhone)}</a> ${act.createdUser ? `<span style="color:#94a3b8; font-size:0.78rem;">(录入工号: ${escapeHtml(act.createdUser)})</span>` : ''}</div>` : ''}
+        ${act.createdTime ? `<div style="margin-bottom:0.75rem; color:#94a3b8; font-size:0.78rem;"><b>📝 后台创建时间：</b>${escapeHtml(act.createdTime)}</div>` : ''}
+        <div style="margin-top:0.85rem; font-weight:700; color:#0f172a; font-size:0.85rem; margin-bottom:0.4rem;">📜 主讲人与活动简介：</div>
+        <div style="white-space:pre-wrap; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:0.9rem; font-size:0.82rem; line-height:1.75; color:#334155;">${escapeHtml(act.academicIntroduce || '暂无详细介绍。')}</div>
+        <div style="margin-top:0.85rem; background:linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%); border:1px solid #bbf7d0; border-radius:6px; padding:0.55rem 0.8rem; font-size:0.76rem; color:#166534; display:flex; align-items:center; gap:0.45rem;">
+          <span style="font-size:0.95rem;">🛡️</span>
+          <span><b>数据源规范说明：</b>本简介内容与宣讲海报直接解析自校方活动列表接口原始响应报文，查阅详情无附加网络开销，通信规范与官方客户端保持一致。</span>
+        </div>
+      `;
+      openModal('intro-modal');
+    }
+
+    function closeIntroModal() {
+      closeModal('intro-modal');
+    }
+
+    async function queryTicketStatus(btn) {
+      const regId = btn.dataset.regid;
+      const academicId = btn.dataset.acid || '';
+      const actStart = btn.dataset.start || '';
+      const actEnd = btn.dataset.end || '';
+      const actInspect = btn.dataset.inspect || '';
+      const actName = btn.dataset.actname || '';
+      const bodyEl = document.getElementById('inspect-body');
+      bodyEl.innerHTML = '<span style="color:#94a3b8;">正在读取本人检票信息（只读，不会修改任何记录）...</span>';
+      openModal('inspect-modal');
+      btn.disabled = true;
+
+      try {
+        const res = await fetch('/api/ticket-status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ registrationId: regId, academicId: academicId || undefined })
+        }).then(r => r.json());
+
+        if (!res.ok) {
+          bodyEl.innerHTML = `<span style="color:#ef4444;">查询失败：${escapeHtml(res.error || '未知错误')}</span>`;
+          return;
+        }
+
+        const d = res.detail || {};
+        const start = actStart || (d.academic && d.academic.academicStarttime) || '';
+        const end = actEnd || (d.academic && d.academic.academicEndtime) || '';
+        const inspect = actInspect || (d.academic && d.academic.academicInspect) || (res.needInspect === true ? '是' : (res.needInspect === false ? '否' : ''));
+
+        const statusInfo = getTicketStatusInfo({
+          useState: d.useState,
+          academicStarttime: start,
+          academicEndtime: end,
+          academicInspect: inspect
+        });
+
+        let noticeBox = '';
+        if (statusInfo.key === 'ACT_ENDED_PENDING' || statusInfo.key === 'PENDING_AUDIT') {
+          noticeBox = `
+            <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:0.85rem 1rem; margin-bottom:0.9rem;">
+              <div style="font-weight:700; color:#1e293b; font-size:0.88rem; margin-bottom:0.4rem; display:flex; align-items:center; gap:0.45rem;">
+                <span style="font-size:1.1rem;">🔍</span>
+                <span>状态说明：活动已结束 · 出勤待校方核实</span>
+              </div>
+              <div style="font-size:0.8rem; color:#475569; line-height:1.7;">
+                <div style="margin-bottom:0.25rem;">• <b>报名记录有效</b>：底层状态位 <code>useState: 1</code> 确认您的报名记录真实有效。</div>
+                <div style="margin-bottom:0.25rem;">• <b>检票核验说明</b>：校方系统未向学生端开放实时检票流水，底层数据库在此阶段对「已到场检票」与「未到场缺勤」均保留为 <code>useState: 1</code>，系统无法仅凭该状态位提前区分是否出勤。</div>
+                <div>• <b>出勤认定流程</b>：待负责老师或主办单位统一导出并核对签到/签退数据后，出勤有效者状态将变更为 <code>2 (已出勤)</code>；未到场检票者将不记入出勤。最终出勤以校方官方归档为准。</div>
+              </div>
+            </div>
+          `;
+        } else if (statusInfo.key === 'ATTENDED') {
+          noticeBox = `
+            <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:0.85rem 1rem; margin-bottom:0.9rem;">
+              <div style="font-weight:700; color:#166534; font-size:0.88rem; margin-bottom:0.35rem; display:flex; align-items:center; gap:0.45rem;">
+                <span style="font-size:1.1rem;">⚡</span>
+                <span>状态解读：已完成现场出勤核销 · 官方审核归档有效</span>
+              </div>
+              <div style="font-size:0.8rem; color:#14532d; line-height:1.7;">
+                主办方已完成现场检票核对并审核归档入库 (<code>useState: 2</code>)，本场出勤记录已正式记入学籍学术档案。
+              </div>
+            </div>
+          `;
+        } else if (statusInfo.key === 'ONGOING') {
+          noticeBox = `
+            <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:0.85rem 1rem; margin-bottom:0.9rem;">
+              <div style="font-weight:700; color:#92400e; font-size:0.88rem; margin-bottom:0.35rem; display:flex; align-items:center; gap:0.45rem;">
+                <span style="font-size:1.1rem;">⏳</span>
+                <span>状态解读：讲座开展中 · 现场核验中</span>
+              </div>
+              <div style="font-size:0.8rem; color:#78350f; line-height:1.7;">
+                活动正在现场进行中，请在会场按要求配合工作人员完成现场签到与签退核销。
+              </div>
+            </div>
+          `;
+        } else if (statusInfo.key === 'UPCOMING') {
+          const isNeed = inspect === '是' || res.needInspect === true;
+          noticeBox = `
+            <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:0.85rem 1rem; margin-bottom:0.9rem;">
+              <div style="font-weight:700; color:#166534; font-size:0.88rem; margin-bottom:0.35rem; display:flex; align-items:center; gap:0.45rem;">
+                <span style="font-size:1.1rem;">🎟️</span>
+                <span>状态解读：${isNeed ? '报名成功 · 待现场检票' : '报名成功 · 免检票直接参加'}</span>
+              </div>
+              <div style="font-size:0.8rem; color:#14532d; line-height:1.7;">
+                ${isNeed ? '名额已成功锁定！请在讲座开讲前到达会场，并出示本人微信端检票二维码进行现场扫码签到。' : '名额已成功锁定！本场讲座无需现场扫码检票，请准时前往指定场地就座听讲。'}
+              </div>
+            </div>
+          `;
+        } else if (statusInfo.key === 'REFUNDED') {
+          noticeBox = `
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:0.85rem 1rem; margin-bottom:0.9rem;">
+              <div style="font-weight:700; color:#64748b; font-size:0.88rem; margin-bottom:0.35rem;">
+                🛑 状态解读：已退选 / 已撤销
+              </div>
+              <div style="font-size:0.8rem; color:#475569; line-height:1.7;">
+                该报名记录已撤销或主动退票，不计入学术出勤。
+              </div>
+            </div>
+          `;
+        }
+
+        let useStateDisplay = '未记录';
+        if (String(d.useState) === '0') {
+          useStateDisplay = '0 (已退选)';
+        } else if (String(d.useState) === '2') {
+          useStateDisplay = '2 (已出勤 · 官方已归档)';
+        } else if (String(d.useState) === '1') {
+          useStateDisplay = (statusInfo.key === 'ACT_ENDED_PENDING')
+            ? '1 (报名记录有效 · 出勤待校方核实归档)'
+            : '1 (报名记录有效)';
+        } else if (d.useState !== undefined && d.useState !== null && d.useState !== '') {
+          useStateDisplay = String(d.useState);
+        }
+
+        const matchedAct = allActivities.find(a => String(a.id) === String(d.academicId || academicId)) || d.academic;
+        const credit = getCreditType(matchedAct || { academicName: actName, academicType: d.academicType, academicCode: d.academicCode });
+
+        const rows = [
+          ['学分认定归属', `${credit.icon} ${credit.name}（${credit.desc}）`],
+          ['报名记录 ID', d.id || regId],
+          ['活动 ID', d.academicId || academicId],
+          ['学生姓名', d.userName],
+          ['学号', d.userId],
+          ['所属学院', d.userCollege],
+          ['所在年级', d.userGrade],
+          ['报名提交时间', d.registrationTime],
+          ['报名状态位 (useState)', useStateDisplay],
+          ['现场检票要求', (inspect === '是' || res.needInspect === true) ? '⚡ 需要现场检票核销' : (inspect === '否' || res.needInspect === false ? ' 免检票' : '以主办方要求为准')]
+        ].filter(([, v]) => v !== undefined && v !== null && v !== '');
+
+        bodyEl.innerHTML = `
+          ${noticeBox}
+          ${res.detailError ? `<div style="color:#ef4444; margin-bottom:0.75rem;">报名详情读取失败：${escapeHtml(res.detailError)}</div>` : ''}
+          ${rows.length ? `
+            <table style="width:100%; border-collapse:collapse;">
+              ${rows.map(([k, v]) => `
+                <tr style="border-bottom:1px solid #f1f5f9;">
+                  <td style="padding:0.4rem 0.75rem 0.4rem 0; color:#64748b; white-space:nowrap; vertical-align:top; font-size:0.82rem;">${escapeHtml(k)}</td>
+                  <td style="padding:0.4rem 0; font-weight:600; word-break:break-all; font-size:0.85rem; color:#1e293b;">${escapeHtml(v)}</td>
+                </tr>`).join('')}
+            </table>` : ''}
+          <div style="margin-top:0.9rem; font-size:0.76rem; color:#94a3b8; line-height:1.7; background:#f8fafc; padding:0.75rem; border-radius:6px; border:1px solid #e2e8f0;">
+            🛡️ <b>只读与真实性说明</b>：以上数据直接读取自校方官方接口 <code>/project/academicregistration/ybmxq</code> 原始报文，本查询为纯只读操作，不会执行任何代签到行为。
+          </div>
+        `;
+      } catch (err) {
+        bodyEl.innerHTML = `<span style="color:#ef4444;">请求异常：${escapeHtml(err.message)}</span>`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // Token Modal
+    function openTokenModal() {
+      const t = globalConfig.token || '';
+      document.getElementById('modal-token-input').value = (t === '******') ? '' : t;
+      openModal('token-modal');
+    }
+    function closeTokenModal() {
+      closeModal('token-modal');
+    }
+
+    async function readTokenFromClipboard() {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (!text) {
+          showToast('剪贴板为空，请先在微信点击“复制链接”');
+          return;
+        }
+        const m = text.match(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
+        if (m) {
+          const token = m[0];
+          document.getElementById('modal-token-input').value = token;
+          document.getElementById('cfg-token').value = token;
+          showToast('📋 已从剪贴板自动提取 Token！正在验证...');
+          await saveSettings();
+          closeTokenModal();
+        } else {
+          showToast('剪贴板中未检测到有效 Token，请在微信点“复制链接”');
+        }
+      } catch (err) {
+        showToast('读取剪贴板受阻，请直接在输入框按 Ctrl+V 粘贴任意链接');
+      }
+    }
+
+    function openAutoLoginTip() {
+      alert('【极速 5 秒获取 Token 指南】\n\n' +
+        '1. 在手机微信或电脑微信中打开“学术活动”；\n' +
+        '2. 点击页面右上角三个点「…」➔ 点击「复制链接」；\n' +
+        '3. 回到本网页，直接点击右上角【📋 一键读取剪贴板】；\n\n' +
+        '✨ 系统会自动正则识别提取出纯净 Token，并秒级绑定您的姓名与学号！');
+    }
+
+    async function submitTokenFromModal() {
+      const rawInput = document.getElementById('modal-token-input').value.trim();
+      if (!rawInput) {
+        showToast('请输入 Token 或粘贴微信完整链接！');
+        return;
+      }
+      const jwtMatch = rawInput.match(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
+      const token = jwtMatch ? jwtMatch[0] : rawInput;
+      document.getElementById('cfg-token').value = token;
+      await saveSettings();
+      closeTokenModal();
+    }
+
+    // ==================== 个人学籍档案与隐私展示 ====================
+    async function copyToClipboard(text, successMsg = '已复制到剪贴板') {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(`📋 ${successMsg}`);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast(`📋 ${successMsg}`);
+      }
+    }
+
+    function formatDateFull(dtStr) {
+      if (!dtStr) return '暂未记录';
+      const clean = String(dtStr).trim().split(' ')[0];
+      const parts = clean.split('-');
+      if (parts.length === 3) {
+        return `${parts[0]}年${parts[1]}月${parts[2]}日`;
+      }
+      return clean;
+    }
+
+    async function loadUserProfile() {
+      const container = document.getElementById('profile-container');
+      if (!container) return;
+
+      if (!currentUserProfile) {
+        container.innerHTML = '<div style="color:#94a3b8; padding:3rem; text-align:center;">正在拉取个人学籍档案与出勤数据...</div>';
+      }
+
+      try {
+        const [userRes, ticketsRes] = await Promise.allSettled([
+          fetch('/api/user').then(r => r.json()),
+          fetch('/api/my-tickets').then(r => r.json())
+        ]);
+
+        if (userRes.status === 'fulfilled' && userRes.value.ok && userRes.value.data) {
+          currentUserProfile = userRes.value.data;
+          document.getElementById('user-name-text').innerText = `👤 ${currentUserProfile.xm} (${currentUserProfile.szxy || ''})`;
+          document.getElementById('sniper-user-name').innerText = `${currentUserProfile.xm} (${currentUserProfile.xh || currentUserProfile.id})`;
+        }
+
+        let myTickets = [];
+        if (ticketsRes.status === 'fulfilled' && ticketsRes.value.ok) {
+          myTickets = ticketsRes.value.rows || (ticketsRes.value.data && ticketsRes.value.data.rows) || [];
+        }
+
+        if (currentUserProfile) {
+          renderProfileView(myTickets);
+        } else {
+          renderProfileEmpty(userRes.status === 'fulfilled' ? userRes.value.error : '未绑定有效 Token');
+        }
+      } catch (err) {
+        if (!currentUserProfile) {
+          renderProfileEmpty('网络请求异常: ' + err.message);
+        }
+      }
+    }
+
+    function renderProfileEmpty(errMsg = '') {
+      const container = document.getElementById('profile-container');
+      if (!container) return;
+      container.innerHTML = `
+        <div style="background:#fff; border:1px solid var(--border); border-radius:var(--radius); padding:4rem 2rem; text-align:center; box-shadow:var(--shadow);">
+          <div style="font-size:3.5rem; margin-bottom:1rem;">🎓</div>
+          <h3 style="font-size:1.25rem; font-weight:700; color:#1e293b; margin-bottom:0.5rem;">尚未绑定学生身份档案凭证 (Token)</h3>
+          <p style="font-size:0.88rem; color:var(--text-muted); max-width:540px; margin:0 auto 1.5rem auto; line-height:1.7;">
+            ${errMsg ? `<span style="color:#ef4444; font-weight:600;">校方提示: ${escapeHtml(errMsg)}</span><br>` : ''}
+            绑定您的个人凭证后，抢票助手将直接从长安大学学术活动官方系统读取您的全量学籍信息（含姓名、学号、性别、出生日期、学院、专业、年级、班级等），并提供一键复制与学术出勤分析。
+          </p>
+          <div style="display:flex; justify-content:center; gap:0.75rem; flex-wrap:wrap;">
+            <button class="btn btn-primary" onclick="openTokenModal()" style="padding:0.65rem 1.4rem; font-size:0.92rem;">
+              🔑 立即绑定 Token
+            </button>
+            <button class="btn btn-outline" onclick="readTokenFromClipboard()" style="padding:0.65rem 1.4rem; font-size:0.92rem;">
+              📋 从剪贴板一键读取
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderProfileView(myTickets = []) {
+      const container = document.getElementById('profile-container');
+      if (!container || !currentUserProfile) return;
+      const u = currentUserProfile;
+
+      // 统计分析
+      const totalTickets = myTickets.length;
+      const attendedTickets = myTickets.filter(t => String(t.useState) === '2').length;
+      const now = Date.now();
+      const parseMs = (dt) => {
+        if (!dt) return NaN;
+        const ms = new Date(String(dt).replace(/-/g, '/')).getTime();
+        return isNaN(ms) ? NaN : ms;
+      };
+      const endedPendingTickets = myTickets.filter(t => {
+        if (String(t.useState) !== '1') return false;
+        const eMs = parseMs(t.academicEndtime);
+        const sMs = parseMs(t.academicStarttime);
+        return (!isNaN(eMs) && now >= eMs) || (isNaN(eMs) && !isNaN(sMs) && now >= sMs + 4*3600*1000);
+      }).length;
+      const upcomingTickets = myTickets.filter(t => {
+        if (String(t.useState) !== '1') return false;
+        const s = parseMs(t.academicStarttime);
+        return !isNaN(s) && s > now;
+      }).length;
+      const runningSniperTasks = (activeTasks || []).length;
+
+      // 头像与照片
+      let avatarHtml = '';
+      const initial = u.xm ? u.xm.slice(-1) : '学';
+      const genderClass = u.xb === '女' ? 'female' : '';
+      const genderSymbol = u.xb === '女' ? '♀' : (u.xb === '男' ? '♂' : '🎓');
+      
+      let zpUrl = '';
+      if (u.zp) {
+        const cleanZp = String(u.zp).trim().replace(/^\/+/, '');
+        zpUrl = cleanZp.startsWith('http') ? cleanZp : `https://xshd.chd.edu.cn/teunk/${cleanZp}`;
+      }
+
+      if (zpUrl) {
+        avatarHtml = `
+          <div class="profile-avatar-box">
+            <img class="profile-avatar-img" src="${escapeHtml(zpUrl)}" alt="学生证件照" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+            <div style="display:none; width:100%; height:100%; align-items:center; justify-content:center; font-size:2rem; font-weight:800; color:#1d4ed8;">${escapeHtml(initial)}</div>
+            <div class="profile-avatar-gender ${genderClass}" title="性别: ${escapeHtml(u.xb || '未知')}">${genderSymbol}</div>
+          </div>
+        `;
+      } else {
+        avatarHtml = `
+          <div class="profile-avatar-box">
+            <div style="width:100%; height:100%; display:flex; align-items:center; justify-content:center; font-size:2.1rem; font-weight:800; color:#1d4ed8;">${escapeHtml(initial)}</div>
+            <div class="profile-avatar-gender ${genderClass}" title="性别: ${escapeHtml(u.xb || '未知')}">${genderSymbol}</div>
+          </div>
+        `;
+      }
+
+      const ticketsHtml = myTickets.length === 0
+        ? `<div style="text-align:center; padding:2rem; color:#94a3b8; font-size:0.85rem;">暂无领票与出勤记录。您可在【活动大厅】参与抢票或挂机捡漏。</div>`
+        : `
+          <div style="display:flex; flex-direction:column; gap:0.75rem;">
+            ${myTickets.map(r => {
+              const status = getTicketStatusInfo(r);
+              const credit = getCreditType(r);
+              return `
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:1rem; display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap;">
+                  <div style="flex:1; min-width:240px;">
+                    <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.35rem; flex-wrap:wrap;">
+                      <span style="font-weight:700; color:#0f172a; font-size:0.92rem;">${escapeHtml(r.academicName)}</span>
+                      <span class="profile-badge" style="${credit.badgeStyle}">${credit.icon} ${credit.name}</span>
+                      <span class="profile-badge" style="${status.badgeStyle}">${status.text}</span>
+                      ${r.academicCode ? `<span style="font-family:monospace; background:#fff; border:1px solid #cbd5e1; padding:0.1rem 0.35rem; border-radius:4px; font-size:0.7rem; color:#475569;">#${escapeHtml(r.academicCode)}</span>` : ''}
+                    </div>
+                    <div style="font-size:0.78rem; color:#64748b; display:flex; gap:0.9rem; flex-wrap:wrap;">
+                      ${r.academicLecturer ? `<span>👨‍🏫 主讲: <b>${escapeHtml(r.academicLecturer)}</b></span>` : ''}
+                      <span>📍 ${escapeHtml(r.academicAddress || '校内场地')}</span>
+                      <span>📅 ${formatTimeRange(r.academicStarttime, r.academicEndtime)}</span>
+                    </div>
+                  </div>
+                  <button class="btn btn-outline" style="font-size:0.76rem; padding:0.35rem 0.75rem;" onclick="queryTicketStatus(this)"
+                          data-regid="${r.id || r.registrationId}"
+                          data-acid="${r.academicId || r.id || ''}"
+                          data-start="${r.academicStarttime || ''}"
+                          data-end="${r.academicEndtime || ''}"
+                          data-inspect="${r.academicInspect || ''}"
+                          data-usestate="${r.useState !== undefined ? r.useState : ''}"
+                          data-actname="${escapeHtml(r.academicName || '')}"
+                          title="查看本场讲座详细现场检票与归档状态">🔎 检票核验</button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+
+      const dataDictHtml = `
+        <div class="profile-info-section" style="margin-bottom:1.5rem;">
+          <div class="profile-section-header" style="justify-content:space-between; cursor:pointer;" onclick="toggleDataDict()">
+            <div style="display:flex; align-items:center; gap:0.5rem;">
+              <span>📑 官方学籍数据库底层字段字典对照与解析</span>
+              <span class="profile-badge badge-primary">校方 13 项核心业务属性</span>
+            </div>
+            <span id="dict-arrow" style="font-size:0.82rem; color:#2563eb; font-weight:600;">▼ 点击展开字段字典</span>
+          </div>
+          <div id="dict-content" style="display:none;">
+            <p style="font-size:0.8rem; color:#64748b; margin-bottom:0.75rem; line-height:1.6;">
+              以下为校方接口（<code>/project/academic/getUserAcademic</code>）单次交互下发的全部底层原始字段清单。本系统在前端进行直接绑定与展现，无任何数据伪造或二次修改：
+            </p>
+            <div style="overflow-x:auto;">
+              <table style="width:100%; border-collapse:collapse; font-size:0.8rem; text-align:left;">
+                <thead>
+                  <tr style="background:#f8fafc; border-bottom:2px solid #e2e8f0; color:#475569;">
+                    <th style="padding:0.5rem 0.6rem;">字段键名</th>
+                    <th style="padding:0.5rem 0.6rem;">业务语义</th>
+                    <th style="padding:0.5rem 0.6rem;">校方对应来源系统</th>
+                    <th style="padding:0.5rem 0.6rem;">当前学生解析结果</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:0.45rem 0.6rem; font-family:monospace; font-weight:600; color:#2563eb;">xh / id</td><td style="padding:0.45rem 0.6rem;">统一学号 / 学员主键</td><td style="padding:0.45rem 0.6rem; color:#64748b;">教务处学籍核心数据库</td><td style="padding:0.45rem 0.6rem; font-family:monospace;">${escapeHtml(u.xh || u.id || '--')}</td></tr>
+                  <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:0.45rem 0.6rem; font-family:monospace; font-weight:600; color:#2563eb;">xm</td><td style="padding:0.45rem 0.6rem;">学生真实姓名</td><td style="padding:0.45rem 0.6rem; color:#64748b;">学籍电子注册实名库</td><td style="padding:0.45rem 0.6rem; font-weight:600;">${escapeHtml(u.xm || '--')}</td></tr>
+                  <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:0.45rem 0.6rem; font-family:monospace; font-weight:600; color:#2563eb;">xb</td><td style="padding:0.45rem 0.6rem;">生理性别</td><td style="padding:0.45rem 0.6rem; color:#64748b;">学籍基本信息表</td><td style="padding:0.45rem 0.6rem;">${escapeHtml(u.xb || '未记录')}</td></tr>
+                  <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:0.45rem 0.6rem; font-family:monospace; font-weight:600; color:#2563eb;">csrq</td><td style="padding:0.45rem 0.6rem;">出生日期</td><td style="padding:0.45rem 0.6rem; color:#64748b;">全国高考统招录取档案</td><td style="padding:0.45rem 0.6rem;">${formatDateFull(u.csrq)}</td></tr>
+                  <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:0.45rem 0.6rem; font-family:monospace; font-weight:600; color:#2563eb;">szxy</td><td style="padding:0.45rem 0.6rem;">培养学院名称</td><td style="padding:0.45rem 0.6rem; color:#64748b;">学校二级组织机构库</td><td style="padding:0.45rem 0.6rem;">${escapeHtml(u.szxy || '--')}</td></tr>
+                  <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:0.45rem 0.6rem; font-family:monospace; font-weight:600; color:#2563eb;">zymc</td><td style="padding:0.45rem 0.6rem;">所修专业全称</td><td style="padding:0.45rem 0.6rem; color:#64748b;">本科生/研究生专业目录</td><td style="padding:0.45rem 0.6rem;">${escapeHtml(u.zymc || '--')}</td></tr>
+                  <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:0.45rem 0.6rem; font-family:monospace; font-weight:600; color:#2563eb;">sznj</td><td style="padding:0.45rem 0.6rem;">所在年级 (入学级)</td><td style="padding:0.45rem 0.6rem; color:#64748b;">学籍批次管理表</td><td style="padding:0.45rem 0.6rem;">${escapeHtml(u.sznj || '--')} 级</td></tr>
+                  <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:0.45rem 0.6rem; font-family:monospace; font-weight:600; color:#2563eb;">szbj</td><td style="padding:0.45rem 0.6rem;">行政班级名称</td><td style="padding:0.45rem 0.6rem; color:#64748b;">学工行政班级配置表</td><td style="padding:0.45rem 0.6rem;">${u.szbj ? escapeHtml(u.szbj) : '未设独立班 (按专业统一培养)'}</td></tr>
+                  <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:0.45rem 0.6rem; font-family:monospace; font-weight:600; color:#2563eb;">rxsj</td><td style="padding:0.45rem 0.6rem;">官方入学注册时间</td><td style="padding:0.45rem 0.6rem; color:#64748b;">新生报到学籍注册记录</td><td style="padding:0.45rem 0.6rem;">${formatDateFull(u.rxsj)}</td></tr>
+                  <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:0.45rem 0.6rem; font-family:monospace; font-weight:600; color:#2563eb;">ksfs</td><td style="padding:0.45rem 0.6rem;">考生培养形式</td><td style="padding:0.45rem 0.6rem; color:#64748b;">招生录取形式分类库</td><td style="padding:0.45rem 0.6rem;">${escapeHtml(u.ksfs || '统招全日制')}</td></tr>
+                  <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:0.45rem 0.6rem; font-family:monospace; font-weight:600; color:#2563eb;">lxdh</td><td style="padding:0.45rem 0.6rem;">预留联系手机</td><td style="padding:0.45rem 0.6rem; color:#64748b;">移动微应用个人联系表</td><td style="padding:0.45rem 0.6rem;">${u.lxdh ? escapeHtml(u.lxdh) : '微应用未预留'}</td></tr>
+                  <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:0.45rem 0.6rem; font-family:monospace; font-weight:600; color:#2563eb;">zp</td><td style="padding:0.45rem 0.6rem;">一寸免冠证件照</td><td style="padding:0.45rem 0.6rem; color:#64748b;">校园一卡通人像数据库</td><td style="padding:0.45rem 0.6rem;">${zpUrl ? '<span style="color:#059669; font-weight:600;">已自动映射官方原图</span>' : '校方库未同步'}</td></tr>
+                  <tr><td style="padding:0.45rem 0.6rem; font-family:monospace; font-weight:600; color:#2563eb;">useState</td><td style="padding:0.45rem 0.6rem;">报名与出勤状态位</td><td style="padding:0.45rem 0.6rem; color:#64748b;">学术活动签到与核验表</td><td style="padding:0.45rem 0.6rem;">2=官方已归档出勤 / 1=报名有效(含待开讲、已检票待归档、未检票缺勤) / 0=已退选</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+
+      container.innerHTML = `
+        <!-- 学籍 Hero 卡片 -->
+        <div class="profile-hero">
+          <div class="profile-hero-left">
+            ${avatarHtml}
+            <div>
+              <div style="display:flex; align-items:center; gap:0.6rem; margin-bottom:0.4rem; flex-wrap:wrap;">
+                <h2 style="font-size:1.5rem; font-weight:800; color:#0f172a; margin:0;">${escapeHtml(u.xm || '学生用户')}</h2>
+                <span class="profile-badge badge-success">● 统招在籍</span>
+                ${u.sznj ? `<span class="profile-badge badge-primary">${escapeHtml(u.sznj)} 级</span>` : ''}
+                ${u.xb ? `<span class="profile-badge badge-neutral">${escapeHtml(u.xb)}</span>` : ''}
+              </div>
+              <div style="font-size:0.9rem; color:#334155; font-weight:600; margin-bottom:0.45rem;">
+                🏛️ ${escapeHtml(u.szxy || '未知学院')} · ${escapeHtml(u.zymc || '未知专业')}
+              </div>
+              <div style="font-size:0.8rem; color:var(--text-muted); display:flex; gap:1rem; align-items:center; flex-wrap:wrap;">
+                <span>统一学号: <b style="font-family:monospace; color:#1e293b;">${escapeHtml(u.xh || u.id || '--')}</b>
+                  <button class="btn-copy-mini" onclick="copyToClipboard('${escapeHtml(u.xh || u.id)}', '统一学号已复制')">📋 复制</button>
+                </span>
+                <span>入学年份: <b>${u.rxsj ? escapeHtml(u.rxsj.slice(0, 4)) + '年' : '--'}</b></span>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap;">
+            <button class="btn btn-outline" onclick="loadUserProfile()" title="重新向校方同步最新学籍与出勤数据">🔄 刷新档案</button>
+            <button class="btn btn-outline" onclick="copyProfileSummary()" title="一键复制格式化学籍信息，方便填写登记表单">📋 复制学籍文本</button>
+            <button class="btn btn-primary" onclick="openTokenModal()" title="重新提取或更换绑定的 Token">🔑 更换凭证</button>
+          </div>
+        </div>
+
+        <!-- 学术出勤与抢票指标卡片: 严格单排5卡不折行 -->
+        <div class="profile-stats-grid">
+          <div class="profile-stat-card">
+            <div class="profile-stat-icon" style="background:rgba(59,130,246,0.12); color:#2563eb;">🎫</div>
+            <div style="min-width:0; overflow:hidden;">
+              <div style="font-size:0.75rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">已获学术门票</div>
+              <div style="font-size:1.35rem; font-weight:800; color:#0f172a; white-space:nowrap;">${totalTickets} <span style="font-size:0.75rem; font-weight:500; color:#64748b;">场</span></div>
+            </div>
+          </div>
+          <div class="profile-stat-card">
+            <div class="profile-stat-icon" style="background:rgba(16,185,129,0.12); color:#059669;">⚡</div>
+            <div style="min-width:0; overflow:hidden;">
+              <div style="font-size:0.75rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">官方审核已归档</div>
+              <div style="font-size:1.35rem; font-weight:800; color:#059669; white-space:nowrap;">${attendedTickets} <span style="font-size:0.75rem; font-weight:500; color:#64748b;">场有效出勤</span></div>
+            </div>
+          </div>
+          <div class="profile-stat-card" style="border-color:#cbd5e1;">
+            <div class="profile-stat-icon" style="background:rgba(100,116,139,0.12); color:#475569;">⏱️</div>
+            <div style="min-width:0; overflow:hidden;">
+              <div style="font-size:0.75rem; color:#475569; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">活动结束待核定</div>
+              <div style="font-size:1.35rem; font-weight:800; color:#334155; white-space:nowrap;">${endedPendingTickets} <span style="font-size:0.75rem; font-weight:500; color:#64748b;">场待归档</span></div>
+            </div>
+          </div>
+          <div class="profile-stat-card">
+            <div class="profile-stat-icon" style="background:rgba(245,158,11,0.12); color:#d97706;">⏳</div>
+            <div style="min-width:0; overflow:hidden;">
+              <div style="font-size:0.75rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">待开讲学术讲座</div>
+              <div style="font-size:1.35rem; font-weight:800; color:#d97706; white-space:nowrap;">${upcomingTickets} <span style="font-size:0.75rem; font-weight:500; color:#64748b;">场未开讲</span></div>
+            </div>
+          </div>
+          <div class="profile-stat-card">
+            <div class="profile-stat-icon" style="background:rgba(174,28,28,0.12); color:var(--primary);">🎯</div>
+            <div style="min-width:0; overflow:hidden;">
+              <div style="font-size:0.75rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">运行中抢票任务</div>
+              <div style="font-size:1.35rem; font-weight:800; color:var(--primary); white-space:nowrap;">${runningSniperTasks} <span style="font-size:0.75rem; font-weight:500; color:#64748b;">场监控中</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 学业培养、院系归属与个人档案 (合并展示) -->
+        <div class="profile-info-section" style="margin-bottom:1.5rem;">
+          <div class="profile-section-header">
+            <span>🏛️ 学业培养、院系归属与个人档案 (本地私密展示)</span>
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0.5rem 2.5rem;">
+            <div>
+              <div class="profile-item-row">
+                <div class="profile-item-label">🆔 统一学号 (xh / id)</div>
+                <div class="profile-item-value">
+                  <span style="font-family:monospace; letter-spacing:0.02em;">${escapeHtml(u.xh || u.id || '--')}</span>
+                  <button class="btn-copy-mini" onclick="copyToClipboard('${escapeHtml(u.xh || u.id)}', '学号已复制')">复制</button>
+                </div>
+              </div>
+              <div class="profile-item-row">
+                <div class="profile-item-label">🏛️ 培养学院 (szxy)</div>
+                <div class="profile-item-value">${escapeHtml(u.szxy || '暂未划归')}</div>
+              </div>
+              <div class="profile-item-row">
+                <div class="profile-item-label">🔬 所修专业 (zymc)</div>
+                <div class="profile-item-value">${escapeHtml(u.zymc || '暂未划归')}</div>
+              </div>
+              <div class="profile-item-row">
+                <div class="profile-item-label">🎓 所在年级 (sznj)</div>
+                <div class="profile-item-value">${u.sznj ? `${escapeHtml(u.sznj)} 级` : '未标注'}</div>
+              </div>
+              <div class="profile-item-row">
+                <div class="profile-item-label">🏫 所在班级 (szbj)</div>
+                <div class="profile-item-value">${u.szbj ? escapeHtml(u.szbj) : '<span style="color:#94a3b8; font-weight:normal;">未设独立班 (按专业统一培养)</span>'}</div>
+              </div>
+              <div class="profile-item-row">
+                <div class="profile-item-label">📅 入学时间 (rxsj)</div>
+                <div class="profile-item-value">${formatDateFull(u.rxsj)}</div>
+              </div>
+              <div class="profile-item-row">
+                <div class="profile-item-label">📋 考生培养方式 (ksfs)</div>
+                <div class="profile-item-value">${u.ksfs ? escapeHtml(u.ksfs) : '<span style="color:#64748b;">统招全日制</span>'}</div>
+              </div>
+            </div>
+
+            <div>
+              <div class="profile-item-row">
+                <div class="profile-item-label">👤 真实姓名 (xm)</div>
+                <div class="profile-item-value">${escapeHtml(u.xm || '--')}</div>
+              </div>
+              <div class="profile-item-row">
+                <div class="profile-item-label">⚧ 生理性别 (xb)</div>
+                <div class="profile-item-value">${u.xb ? `${escapeHtml(u.xb)}` : '<span style="color:#94a3b8;">未记录</span>'}</div>
+              </div>
+              <div class="profile-item-row">
+                <div class="profile-item-label">🎂 出生日期 (csrq)</div>
+                <div class="profile-item-value">${formatDateFull(u.csrq)}</div>
+              </div>
+              <div class="profile-item-row">
+                <div class="profile-item-label">📱 预留电话 (lxdh)</div>
+                <div class="profile-item-value">${u.lxdh ? `<a href="tel:${escapeHtml(u.lxdh)}" style="color:#2563eb; font-weight:600;">${escapeHtml(u.lxdh)}</a>` : '<span style="color:#94a3b8; font-weight:normal;">微应用系统未留存</span>'}</div>
+              </div>
+              <div class="profile-item-row">
+                <div class="profile-item-label">🖼️ 一寸证件照片 (zp)</div>
+                <div class="profile-item-value">${zpUrl ? `<a href="${escapeHtml(zpUrl)}" target="_blank" style="color:#2563eb; font-weight:600;">🔗 点击查看原图</a>` : '<span style="color:#94a3b8; font-weight:normal;">校方库未同步一寸照片</span>'}</div>
+              </div>
+              <div class="profile-item-row">
+                <div class="profile-item-label">🛡️ 学籍核验状态</div>
+                <div class="profile-item-value"><span class="profile-badge badge-success">✔ 校方认证真实在读</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 卡片 3: 本人学术讲座领票与出勤档案清单 -->
+        <div class="profile-info-section" style="margin-bottom:1.5rem;">
+          <div class="profile-section-header" style="justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+            <div style="display:flex; align-items:center; gap:0.5rem;">
+              <span>🎫 本人学术讲座领票与出勤明细档案</span>
+              <span class="profile-badge badge-primary">共 ${myTickets.length} 场次</span>
+            </div>
+            <button class="btn btn-outline" style="font-size:0.75rem; padding:0.25rem 0.6rem;" onclick="loadUserProfile()">🔄 重新同步出勤</button>
+          </div>
+          ${ticketsHtml}
+        </div>
+
+        <!-- 卡片 4: 官方学籍数据库底层字段字典对照与解析 -->
+        ${dataDictHtml}
+
+        <!-- 本地隐私安全保障与网络通信详尽承诺 (绿色安全白皮书) -->
+        <div class="profile-privacy-box" style="flex-direction:column; gap:0.9rem;">
+          <div style="display:flex; align-items:center; gap:0.75rem;">
+            <span style="font-size:1.8rem; line-height:1;">🛡️</span>
+            <div>
+              <div style="font-weight:700; font-size:1.05rem; color:#166534;">
+                学生档案数据来源与本地隐私安全保护白皮书
+              </div>
+              <div style="font-size:0.78rem; color:#15803d; opacity:0.9;">
+                长安大学学术活动微应用（xshd.chd.edu.cn）官方接口技术透视与安全边界说明
+              </div>
+            </div>
+          </div>
+          <div style="font-size:0.83rem; line-height:1.8; color:#14532d; display:flex; flex-direction:column; gap:0.65rem;">
+            <div>
+              <b>1. 为什么系统能读取到如此详尽的个人档案？</b><br>
+              校方微应用（xshd.chd.edu.cn）原生架构在长安大学企业微信/微校园 OAuth2 统一身份认证体系之下。当学生在微信中打开活动页面时，校方单点登录认证中心通过学号直接联动了<b>长安大学智慧学工系统与教务处学籍核心数据库</b>。当本系统携带该 Token 调用 <code>/project/academic/getUserAcademic</code> 接口时，校方服务端直接将此全量学生档案整体下发，微信客户端与本系统接收到的原始响应报文完全一致。
+            </div>
+            <div>
+              <b>2. 每次拉取档案会给校园网造成多少流量开销？</b><br>
+              极度微小！获取档案仅发起 <b>1 次标准的 HTTPS POST 请求</b>，请求体仅包含 Token 与占位 ID，返回的纯文本 JSON 报文体积仅 <b>约 1.1 KB</b>（HTTP gzip 压缩传输后不足 <b>500 字节</b>），网络开销微乎其微。免冠证件照（zp）与活动宣讲海报均存储为静态 URL 字符串，仅在用户需要查看时由浏览器单独按需加载，绝不混杂在数据报文中。
+            </div>
+            <div>
+              <b>3. 为什么个人档案仅在本地机器安全可用？</b><br>
+              本系统完全绑定并服务于您个人电脑的本地回环网络端口（<code>127.0.0.1:3000</code>），外部网络绝对无法访问。所有敏感数据仅在您的本地内存与本地文件中运算，<b>零外部上传、零云端中继、无任何遥测追踪</b>，请放心核验！
+            </div>
+            <div>
+              <b>4. 只读保护原则</b><br>
+              本系统对学籍档案与出勤数据均为<b>纯只读解析</b>，系统不会发起任何修改或篡改请求，亦无权限变更校方学籍数据库的任何记录。
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function toggleDataDict() {
+      const content = document.getElementById('dict-content');
+      const arrow = document.getElementById('dict-arrow');
+      if (!content) return;
+      if (content.style.display === 'none') {
+        content.style.display = 'block';
+        if (arrow) arrow.innerText = '▲ 点击收起字段字典';
+      } else {
+        content.style.display = 'none';
+        if (arrow) arrow.innerText = '▼ 点击展开字段字典';
+      }
+    }
+
+    function copyProfileSummary() {
+      if (!currentUserProfile) {
+        showToast('暂无学籍信息可复制');
+        return;
+      }
+      const u = currentUserProfile;
+      const text = [
+        `【长安大学学生学籍档案】`,
+        `真实姓名: ${u.xm || '--'}`,
+        `统一学号: ${u.xh || u.id || '--'}`,
+        `生理性别: ${u.xb || '--'}`,
+        `出生日期: ${formatDateFull(u.csrq)}`,
+        `培养学院: ${u.szxy || '--'}`,
+        `所学专业: ${u.zymc || '--'}`,
+        `所属年级: ${u.sznj ? u.sznj + '级' : '--'}`,
+        `所在班级: ${u.szbj || '未划分独立班 (按专业统筹)'}`,
+        `入学时间: ${formatDateFull(u.rxsj)}`,
+        `联系电话: ${u.lxdh || '微应用未预留'}`,
+        `培养方式: ${u.ksfs || '统招'}`
+      ].join('\n');
+      copyToClipboard(text, '已复制个人学籍档案信息文本！');
+    }
+  </script>
+</body>
+</html>

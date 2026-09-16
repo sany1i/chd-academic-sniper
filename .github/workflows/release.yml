@@ -1,0 +1,86 @@
+name: 构建并发布绿色便携包
+
+# 打 tag（如 v1.2.5）即自动构建、产出完整绿色包与增量更新包，并创建 GitHub Release。
+#
+# 为什么必须由 CI 构建：
+#   完整绿色包内嵌 92MB 的 node.exe，超过 Git 单文件 100MB 上限，绝不能提交进仓库；
+#   它只能作为 Release 资产存在。CI 里现取一份 Node 运行时打进包里即可。
+#
+# 发布后请确认（「检查更新」按钮依赖这两样）：
+#   1. dist/version.json 与 dist/*_Update.zip 已提交到 main 分支
+#      → 按钮走 jsDelivr/raw 读取它们，无需任何后端服务
+#   2. 完整绿色包已作为 Release 资产上传 → 新同学从这里下载
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 准备 Node 运行时
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 读取版本号
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "版本号: $v"
+
+      - name: 运行回归测试
+        run: node test/engine_regression.js
+
+      - name: 构建发布产物
+        shell: pwsh
+        run: |
+          # 仓库内没有真实 config.json（.gitignore 已排除），脱敏闸门会自动跳过凭据比对面
+          if (-not (Test-Path config.json)) {
+            '{"token":"","baseUrl":"https://xshd.chd.edu.cn/teunk"}' | Set-Content config.json -Encoding utf8
+          }
+          node tools/make_release.js
+
+      - name: 校验发布产物结构
+        shell: pwsh
+        run: |
+          $full = "dist/CHD_Academic_Sniper_v${{ steps.ver.outputs.version }}_Portable.zip"
+          $upd  = "dist/CHD_Academic_Sniper_v${{ steps.ver.outputs.version }}_Update.zip"
+          foreach ($f in @($full, $upd)) {
+            if (-not (Test-Path $f)) { throw "缺少产物: $f" }
+          }
+          # 断言解压后收进单一顶层文件夹(防止再次出现"解压散落一地")
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          foreach ($f in @($full, $upd)) {
+            $z = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $f))
+            $tops = $z.Entries | ForEach-Object { ($_.FullName -split '/')[0] } | Sort-Object -Unique
+            $z.Dispose()
+            if ($tops.Count -ne 1) { throw "$f 顶层条目不是唯一文件夹: $($tops -join ', ')" }
+            Write-Host "$f -> 顶层文件夹 [$($tops[0])] OK"
+          }
+
+      - name: 创建 Release 并上传资产
+        uses: softprops/action-gh-release@v2
+        with:
+          name: v${{ steps.ver.outputs.version }}
+          generate_release_notes: true
+          body: |
+            解压后双击「第2步_启动抢票助手.bat」即可使用（首次请先跑「第1步_获取Token.bat」）。
+
+            - **完整绿色包**：全新安装用（含内嵌 Node 运行时，无需任何环境依赖）
+            - **增量更新包**：老用户可用界面上的「检查更新」按钮一键升级，无需手工下载
+          files: |
+            dist/CHD_Academic_Sniper_v${{ steps.ver.outputs.version }}_Portable.zip
+            dist/CHD_Academic_Sniper_v${{ steps.ver.outputs.version }}_Update.zip
+            dist/version.json

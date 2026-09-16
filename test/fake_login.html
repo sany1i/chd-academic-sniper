@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>模拟校方登录页 (仅用于 cdp_login.js 自动化测试)</title>
+</head>
+<body>
+  <h3>模拟校方"学术活动"页面</h3>
+  <p id="status">等待注入 Token...</p>
+  <script>
+    // 模拟微信扫码登录成功后: 页面 URL/localStorage 出现 JWT
+    const FAKE_TOKEN = 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ1c2VyTmFtZSI6InRlc3QifQ.ZmFrZV9zaWduYXR1cmVfZm9yX3Rlc3Q';
+    setTimeout(() => {
+      try { localStorage.setItem('token_info', FAKE_TOKEN); } catch (e) {}
+      document.getElementById('status').textContent = '已注入 Token (localStorage)';
+    }, 1200);
+  </script>
+</body>
+</html>
