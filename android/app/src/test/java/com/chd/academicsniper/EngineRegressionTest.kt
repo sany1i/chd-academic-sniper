@@ -9,9 +9,9 @@ import com.chd.academicsniper.core.ChdApi
 import com.chd.academicsniper.core.Classification
 import com.chd.academicsniper.core.CreditKey
 import com.chd.academicsniper.core.GrabGate
-import com.chd.academicsniper.core.RawFields
 import com.chd.academicsniper.core.SniperEngine
 import com.chd.academicsniper.core.SniperSettings
+import com.chd.academicsniper.core.TicketRows
 import com.chd.academicsniper.core.TimeSynchronizer
 import com.chd.academicsniper.core.UserProfile
 import com.chd.academicsniper.core.VotesLabel
@@ -960,46 +960,123 @@ class EngineRegressionTest {
         )
     }
 
-    // ---------------- 12. 票夹详情的原始字段展示 ----------------
+    // ---------------- 12. 票夹「详情」的字段清单 ----------------
 
     /**
-     * 票夹「详情」要给出**校方端口返回的全部数据**, 所以展示层直接摊平原始 JSON。
-     * 这里钉死三件事: 收录的键有中文标签、未收录的键原样显示(校方加字段自动出现)、
-     * **本地派生字段必须剔除**(remainingVotes / totalVotes 是本机探测的, 不是校方下发的 ——
-     * 混进去会让"数据来自校方接口"这句话不准确)。
+     * 票夹「详情」只给这 10 项(与桌面版【检票状态】逐条对齐)。
+     * 曾经这里摊平了校方下发的一百多个原始字段, 信息量过剩; 现在钉死清单本身,
+     * 谁再往弹窗里塞字段/改顺序都会在这里失败。
      */
     @Test
-    fun rawFieldsSkipLocalAndKeepUnknownKeys() {
-        val o = JSONObject().apply {
-            put("academicName", "虹学讲堂(720讲)")
-            put("academicVotes", 80)
-            put("remainingVotes", 5)      // 本地派生
-            put("totalVotes", 80)         // 本地派生
-            put("emptyField", "")
-            put("brandNewField", "将来校方新加的")
-            put("academic", JSONObject().apply { put("academicLecturer", "某某教授") })
+    fun ticketDetailShowsExactlyTheDesktopFieldList() {
+        assertEquals(
+            listOf(
+                "学分认定归属", "报名记录 ID", "活动 ID", "学生姓名", "学号",
+                "所属学院", "所在年级", "报名提交时间", "报名状态位 (useState)", "现场检票要求"
+            ),
+            TicketRows.LABELS
+        )
+    }
+
+    /**
+     * 学籍字段只来自校方 ybmxq 详情接口 —— 报名列表接口不下发这些键。
+     * 读不到就整行不显示, **绝不能**拿本地记录编一个填上去。
+     */
+    @Test
+    fun ticketDetailPullsStudentFieldsFromDetailAndDropsMissingOnes() {
+        val credit = Classification.creditOf("“虹”学讲堂(720讲)", "校级讲座", "HXJT")
+        val detail = JSONObject().apply {
+            put("id", 94458)
+            put("academicId", "3326")
+            put("userName", "张三")
+            put("userId", "2026123456")
+            put("userCollege", "运输工程学院")
+            put("userGrade", "2026级")
+            put("registrationTime", "2026-9-14 19:00:02")
+            put("useState", 1)
         }
-        val f = RawFields.of(o)
-
-        assertTrue("收录的键要有中文标签", f.any { it.key == "academicName" && it.label == "活动名称" })
-        assertTrue(
-            "★本地派生字段必须剔除(不是校方下发的)",
-            f.none { it.key == "remainingVotes" || it.key == "totalVotes" }
+        val rows = TicketRows.of(
+            TicketRows.Input(
+                credit = credit,
+                registrationId = "94458",
+                activityId = "3326",
+                ended = true,
+                inspectRaw = "是",
+                needInspect = true,
+                detail = detail
+            )
         )
-        assertTrue("空值不展示", f.none { it.key == "emptyField" })
+
+        assertEquals(TicketRows.LABELS, rows.map { it.label })
+        assertEquals("张三", rows.first { it.label == TicketRows.STUDENT_NAME }.value)
+        assertEquals("2026123456", rows.first { it.label == TicketRows.STUDENT_NO }.value)
+        assertEquals("运输工程学院", rows.first { it.label == TicketRows.COLLEGE }.value)
+        assertEquals("2026级", rows.first { it.label == TicketRows.GRADE }.value)
+        assertEquals("94458", rows.first { it.label == TicketRows.REGISTRATION_ID }.value)
+        assertEquals("3326", rows.first { it.label == TicketRows.ACTIVITY_ID }.value)
+        val creditRow = rows.first { it.label == TicketRows.CREDIT }.value
         assertTrue(
-            "★未收录的键要原样显示 —— 校方加字段就会自动出现",
-            f.any { it.key == "brandNewField" && it.label == "brandNewField" }
+            "学分认定归属要带图标 + 名称 + 官方政策解读(桌面版同款拼法)",
+            creditRow.startsWith(CreditKey.Academic.icon) &&
+                creditRow.contains("学术学分") &&
+                creditRow.contains(Classification.DESC_ACADEMIC)
         )
-        assertTrue("嵌套对象要摊平到子字段", f.any { it.key == "academicLecturer" })
+        assertEquals(
+            "1 (报名记录有效 · 出勤待校方核实归档)",
+            rows.first { it.label == TicketRows.USE_STATE }.value
+        )
+        assertEquals(
+            "\u26A1 需要现场检票核销",
+            rows.first { it.label == TicketRows.INSPECT }.value
+        )
 
-        val firstUnknown = f.indexOfFirst { it.label == it.key }
-        val lastKnown = f.indexOfLast { it.label != it.key }
-        assertTrue("收录的字段要排在未收录键名之前", firstUnknown == -1 || lastKnown < firstUnknown)
+        // 详情接口没读到(比如 ybmxq 失败) → 学籍四行整行消失, 而不是显示空值或"未知"
+        val noDetail = TicketRows.of(
+            TicketRows.Input(credit = credit, registrationId = "94458", activityId = "3326")
+        )
+        assertTrue(
+            "★详情未读到时不得凭空生成学籍字段",
+            noDetail.none {
+                it.label in setOf(
+                    TicketRows.STUDENT_NAME, TicketRows.STUDENT_NO,
+                    TicketRows.COLLEGE, TicketRows.GRADE
+                )
+            }
+        )
+        assertTrue("空值行要整行丢掉", noDetail.all { it.value.isNotBlank() })
+    }
 
-        assertEquals("官方已归档出勤", RawFields.useStateLabel("2"))
-        assertEquals("报名有效 · 出勤待核定", RawFields.useStateLabel("1"))
-        assertEquals("已退选 / 初始状态", RawFields.useStateLabel("0"))
+    /**
+     * useState 的措辞必须带"活动是否已结束"的上下文, 且**任何分支都不许出现"已出勤"**
+     * —— 除非校方把状态位改成了 2。提前虚报出勤会让人以为学分已经到手。
+     */
+    @Test
+    fun ticketDetailNeverClaimsAttendanceFromUseStateOne() {
+        assertEquals("1 (报名记录有效)", TicketRows.useStateDisplay("1", ended = false))
+        assertEquals(
+            "1 (报名记录有效 · 出勤待校方核实归档)",
+            TicketRows.useStateDisplay("1", ended = true)
+        )
+        assertEquals("2 (已出勤 · 官方已归档)", TicketRows.useStateDisplay("2", ended = true))
+        assertEquals("0 (已退选)", TicketRows.useStateDisplay("0", ended = true))
+        assertEquals("未记录", TicketRows.useStateDisplay(null, ended = true))
+        assertTrue(
+            "★useState=1 的两种措辞都不能出现'已出勤'",
+            listOf(
+                TicketRows.useStateDisplay("1", false),
+                TicketRows.useStateDisplay("1", true)
+            ).none { it.contains("已出勤") }
+        )
+    }
+
+    /** 现场检票要求的三种口径: 是 → 需要核销 / 否 → 免检票 / 都不知道 → 以主办方要求为准 */
+    @Test
+    fun ticketDetailInspectWordingMatchesDesktop() {
+        assertEquals("\u26A1 需要现场检票核销", TicketRows.inspectDisplay("是", null))
+        assertEquals("\u26A1 需要现场检票核销", TicketRows.inspectDisplay(null, true))
+        assertEquals("\u2705 免检票", TicketRows.inspectDisplay("否", null))
+        assertEquals("\u2705 免检票", TicketRows.inspectDisplay(null, false))
+        assertEquals("以主办方要求为准", TicketRows.inspectDisplay(null, null))
     }
 /** 从测试工作目录(android/app)逐级向上找源码文件, 兼容在不同目录下执行 Gradle */
     private fun findUp(relPath: String): File? {

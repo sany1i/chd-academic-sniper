@@ -34,8 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.chd.academicsniper.core.RawFields
 import com.chd.academicsniper.core.RegistrationService
+import com.chd.academicsniper.core.TicketRows
 import com.chd.academicsniper.core.TimeUtil
 import com.chd.academicsniper.ui.AppViewModel
 import com.chd.academicsniper.ui.components.CreditBadge
@@ -51,9 +51,10 @@ import com.chd.academicsniper.ui.components.InspectBadge
  *   该字段都保持为 1。因此这里绝不写成"已出勤", 而是如实标注"出勤待核定"。
  *   提前虚报出勤会误导同学以为学分已经到手。
  *
- * 「详情」里给的是**校方端口返回的全部字段**: 报名记录 + 活动记录 + 报名详情接口
- * (`/project/academicregistration/ybmxq`) 的原始报文, 而不是我们挑出来的那几个 ——
- * 将来校方加字段也会自动出现。该查询是纯只读的, 不会触发任何代签到行为。
+ * 「详情」里给的是与桌面版【检票状态】完全一致的 10 项字段(清单与口径见 core/TicketRows.kt) ——
+ * 其中姓名 / 学号 / 所属学院 / 所在年级只有校方报名详情接口
+ * (`/project/academicregistration/ybmxq`) 才下发, 打开弹窗时读一次。该查询是纯只读的,
+ * 不会触发任何代签到行为。
  */
 @Composable
 fun TicketsScreen(vm: AppViewModel) {
@@ -164,8 +165,8 @@ private fun TicketCard(ticket: RegistrationService.Registration, onDetail: () ->
 }
 
 /**
- * 「详情」弹窗: 结构化信息 + **校方接口下发的全部字段**。
- * 打开时顺带向校方读一次报名详情原始报文(桌面版那个「检票状态」按钮就是它)。
+ * 「详情」弹窗 —— 字段清单与桌面版【检票状态】弹窗**逐条对齐**的那 10 项(见 core/TicketRows.kt)。
+ * 打开时向校方读一次报名详情(ybmxq), 因为姓名/学号/学院/年级只有那个接口才下发。
  */
 @Composable
 private fun TicketDetailDialog(
@@ -175,6 +176,22 @@ private fun TicketDetailDialog(
 ) {
     LaunchedEffect(ticket.id) { vm.loadTicketStatus(ticket.id, ticket.academicId) }
     val status = vm.ticketStatus
+
+    val useState = status?.useState ?: ticket.useState
+    val rows = TicketRows.of(
+        TicketRows.Input(
+            credit = ticket.credit,
+            registrationId = ticket.id.ifEmpty { ticket.registrationId.orEmpty() },
+            activityId = ticket.academicId,
+            registrationTime = status?.registrationTime ?: ticket.registrationTime,
+            useState = useState,
+            ended = TicketRows.isEnded(ticket.startTime, ticket.endTime),
+            inspectRaw = ticket.inspect,
+            needInspect = status?.needInspect,
+            detail = status?.detail,
+            row = ticket.toJson()
+        )
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -187,62 +204,25 @@ private fun TicketDetailDialog(
             )
         },
         text = {
+            // 标签压在值上方而不是左右排: 「学分认定归属」的值有 60 多字,
+            // 「报名状态位 (useState)」这个标签本身也够长, 窄屏并排会把两边都挤烂。
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                InfoRow("学分认定归属", "${ticket.credit.key.icon} ${ticket.credit.key.label}")
-                InfoRow(
-                    "报名状态位",
-                    ticket.useState?.let { "$it · ${RawFields.useStateLabel(it)}" }
-                )
-                InfoRow(
-                    "现场检票要求",
-                    when {
-                        ticket.inspect == "是" -> "需要现场检票核销"
-                        ticket.inspect == "否" -> "免检票"
-                        else -> null
-                    }
-                )
-                InfoRow("报名提交时间", status?.registrationTime ?: ticket.registrationTime, mono = true)
-                InfoRow("报名记录 ID", ticket.id.ifEmpty { ticket.registrationId.orEmpty() }, mono = true)
-                InfoRow("活动 ID", ticket.academicId, mono = true)
-                InfoRow("内部编号", ticket.code, mono = true)
-                InfoRow("活动时间", TimeUtil.formatRange(ticket.startTime, ticket.endTime))
-                InfoRow("抢票时间", TimeUtil.formatRange(ticket.ticketStart, ticket.ticketEnd))
-                InfoRow("地点", ticket.address)
-
-                StateExplanation(ticket.useState)
-
-                Spacer(Modifier.height(10.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(10.dp))
-
-                Text("校方接口下发的全部字段", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    text = "以下为原始报文里的字段, 未做删减; 未收录的键名直接显示原样。",
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                rows.forEach { TicketField(it) }
 
                 if (vm.ticketStatusLoading) {
                     Spacer(Modifier.height(6.dp))
-                    Text("正在向校方读取报名详情…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = "正在向校方读取报名详情…",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 vm.ticketStatusError?.let {
                     Spacer(Modifier.height(6.dp))
                     Text("报名详情读取失败：$it", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                 }
 
-                RawSection(
-                    title = "报名记录",
-                    fields = RawFields.of(ticket.toJson(), skip = setOf("academic"))
-                )
-                RawSection(title = "活动记录", fields = RawFields.of(ticket.activity?.json))
-                status?.detail?.let {
-                    RawSection(
-                        title = "报名详情接口原始报文",
-                        fields = RawFields.of(it, skip = setOf("academic", "ChdAcademicRegistration"))
-                    )
-                }
+                StateExplanation(useState)
 
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -259,30 +239,31 @@ private fun TicketDetailDialog(
     )
 }
 
-/** 一组原始字段: 有内容才渲染, 避免出现空标题 */
+/** 一行字段: 上标签下值, 值不截断(长文本换行显示) */
 @Composable
-private fun RawSection(title: String, fields: List<RawFields.Field>) {
-    if (fields.isEmpty()) return
-    Spacer(Modifier.height(10.dp))
-    Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    fields.forEach { f ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
-            Text(
-                text = f.label,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(end = 10.dp)
-            )
-            Text(
-                text = f.value,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                fontFamily = if (f.value.length <= 24) FontFamily.Monospace else FontFamily.Default
-            )
-        }
+private fun TicketField(row: TicketRows.Row) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        Text(
+            text = row.label,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = row.value,
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            fontWeight = FontWeight.Medium,
+            fontFamily = if (LABEL_IS_MONO.contains(row.label)) FontFamily.Monospace else FontFamily.Default,
+            modifier = Modifier.padding(top = 1.dp)
+        )
     }
 }
+
+/** 纯编号类字段用等宽字体, 便于核对位数 */
+private val LABEL_IS_MONO = setOf(
+    TicketRows.REGISTRATION_ID, TicketRows.ACTIVITY_ID, TicketRows.STUDENT_NO
+)
 
 @Composable
 private fun StateBadge(useState: String?) {
