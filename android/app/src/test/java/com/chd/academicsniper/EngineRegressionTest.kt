@@ -9,6 +9,7 @@ import com.chd.academicsniper.core.ChdApi
 import com.chd.academicsniper.core.Classification
 import com.chd.academicsniper.core.CreditKey
 import com.chd.academicsniper.core.GrabGate
+import com.chd.academicsniper.core.RawFields
 import com.chd.academicsniper.core.SniperEngine
 import com.chd.academicsniper.core.SniperSettings
 import com.chd.academicsniper.core.TimeSynchronizer
@@ -959,7 +960,48 @@ class EngineRegressionTest {
         )
     }
 
-    /** 从测试工作目录(android/app)逐级向上找源码文件, 兼容在不同目录下执行 Gradle */
+    // ---------------- 12. 票夹详情的原始字段展示 ----------------
+
+    /**
+     * 票夹「详情」要给出**校方端口返回的全部数据**, 所以展示层直接摊平原始 JSON。
+     * 这里钉死三件事: 收录的键有中文标签、未收录的键原样显示(校方加字段自动出现)、
+     * **本地派生字段必须剔除**(remainingVotes / totalVotes 是本机探测的, 不是校方下发的 ——
+     * 混进去会让"数据来自校方接口"这句话不准确)。
+     */
+    @Test
+    fun rawFieldsSkipLocalAndKeepUnknownKeys() {
+        val o = JSONObject().apply {
+            put("academicName", "虹学讲堂(720讲)")
+            put("academicVotes", 80)
+            put("remainingVotes", 5)      // 本地派生
+            put("totalVotes", 80)         // 本地派生
+            put("emptyField", "")
+            put("brandNewField", "将来校方新加的")
+            put("academic", JSONObject().apply { put("academicLecturer", "某某教授") })
+        }
+        val f = RawFields.of(o)
+
+        assertTrue("收录的键要有中文标签", f.any { it.key == "academicName" && it.label == "活动名称" })
+        assertTrue(
+            "★本地派生字段必须剔除(不是校方下发的)",
+            f.none { it.key == "remainingVotes" || it.key == "totalVotes" }
+        )
+        assertTrue("空值不展示", f.none { it.key == "emptyField" })
+        assertTrue(
+            "★未收录的键要原样显示 —— 校方加字段就会自动出现",
+            f.any { it.key == "brandNewField" && it.label == "brandNewField" }
+        )
+        assertTrue("嵌套对象要摊平到子字段", f.any { it.key == "academicLecturer" })
+
+        val firstUnknown = f.indexOfFirst { it.label == it.key }
+        val lastKnown = f.indexOfLast { it.label != it.key }
+        assertTrue("收录的字段要排在未收录键名之前", firstUnknown == -1 || lastKnown < firstUnknown)
+
+        assertEquals("官方已归档出勤", RawFields.useStateLabel("2"))
+        assertEquals("报名有效 · 出勤待核定", RawFields.useStateLabel("1"))
+        assertEquals("已退选 / 初始状态", RawFields.useStateLabel("0"))
+    }
+/** 从测试工作目录(android/app)逐级向上找源码文件, 兼容在不同目录下执行 Gradle */
     private fun findUp(relPath: String): File? {
         val normalized = relPath.replace('/', File.separatorChar)
         var dir: File? = File(System.getProperty("user.dir") ?: ".")

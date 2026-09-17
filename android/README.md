@@ -3,7 +3,7 @@
 > ## 📦 我要装到手机上，APK 在哪？
 >
 > ```
-> D:\Projects\Project_6\dist\android\CHD_Academic_Sniper_Android_v1.1.2_release.apk
+> D:\Projects\Project_6\dist\android\CHD_Academic_Sniper_Android_v1.1.3_release.apk
 > ```
 >
 > 用 `release` 那个（10.4MB）。传到手机点击安装即可（需在设置里允许「未知来源」）。
@@ -72,7 +72,7 @@ GET https://xshd.chd.edu.cn/teunk/index/login
 | 余票展示：**状态标签 + 「余票 / 总票」数字**（与桌面版同构，未探测不谎报） | 已实现 |
 | 学分认定分类（学术学分 vs 科创实践学分） | 已实现，判定顺序与桌面版一致 |
 | 校区归类（含"线上优先判定"与"本部即北院"修正） | 已实现 |
-| 抢票引擎（倒计时 / 自旋锁 / 重试预算 / 结果语义） | 已实现，25 项回归测试覆盖 |
+| 抢票引擎（倒计时 / 自旋锁 / 重试预算 / 结果语义） | 已实现，26 项回归测试覆盖 |
 | 抢票窗口合规闸门（启动校验 + 每轮校验 + 服务端拦截，判定抽成纯函数 `GrabGate`） | 已实现 |
 | **测试开关：允许对已截止活动挂机**（默认关闭） | 已实现 |
 | 时钟精度：Date 头秒截断 +500ms 补偿、多样本均值（σ 259ms→18ms） | 已实现 |
@@ -156,7 +156,7 @@ $env:JAVA_HOME = 'D:\AndroidToolchain\jdk17'
    这也正是引擎采用"约 5 秒重试预算"而不是单次精确开火的原因 —— 抖动会被预算吸收。
 3. **没有自动更新**。商店不接受，只能手动安装新 APK。
 4. `退票` 接口已移植到网络层但**未接入界面** —— 避免误触发出会真实改变报名状态的操作。
-5. 未在真机上验证过。已完成的验证是：编译通过、25 项回归测试通过、APK 结构校验通过。
+5. 未在真机上验证过。已完成的验证是：编译通过、26 项回归测试通过、APK 结构校验通过。
    真机需重点验证：4G/5G 下校方接口可达性与那个硬编码微信 UA 是否被区别对待。
 
 ## 目录结构
@@ -194,5 +194,5 @@ android/app/src/main/java/com/chd/academicsniper/
     ├── components/Common.kt  徽章、筛选芯片、信息行
     └── screens/              五个页面
 android/app/src/test/java/com/chd/academicsniper/
-└── EngineRegressionTest.kt   桌面版 66 项断言的 Kotlin 移植(25 个测试方法)
+└── EngineRegressionTest.kt   桌面版 66 项断言的 Kotlin 移植(26 个测试方法)
 ```

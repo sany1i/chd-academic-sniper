@@ -426,6 +426,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ---------------- 票夹「详情」(校方报名详情接口) ----------------
+
+    /** 详情弹窗里展示的校方报名详情原始报文(桌面版同一个「检票状态」入口) */
+    var ticketStatus by mutableStateOf<RegistrationService.TicketStatus?>(null)
+        private set
+    var ticketStatusLoading by mutableStateOf(false)
+        private set
+    var ticketStatusError by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * 读取一条报名记录的校方原始详情。
+     * 纯只读: 走校方 /project/academicregistration/ybmxq, 不会触发任何代签到行为。
+     */
+    fun loadTicketStatus(registrationId: String, academicId: String?) {
+        viewModelScope.launch {
+            ticketStatusLoading = true
+            ticketStatusError = null
+            ticketStatus = null
+            val res = runCatching { container.registration.ticketStatus(registrationId, academicId) }
+                .getOrElse { RegistrationService.TicketStatus(null, null, it.message ?: "读取失败") }
+            ticketStatus = res
+            ticketStatusError = res.error
+            ticketStatusLoading = false
+        }
+    }
     fun profileStats() = container.registration.statsOf(tickets, tasks.size)
 
     /** 组合一段可复制的学籍摘要 */

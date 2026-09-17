@@ -135,8 +135,7 @@ fun ProfileScreen(vm: AppViewModel) {
                 .padding(12.dp)
         ) {
             Text(
-                text = "🔒 本页数据直源自校方微应用接口，仅在您本机解析与展示，" +
-                    "应用不会向任何第三方上传学籍信息。",
+                text = "\uD83D\uDD12 校方在活动列表为用户发送的信息中就已包含个人档案信息，只是在微信活动页前端隐藏，本页只做解析与展示，应用不会向任何第三方上传个人信息。",
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 color = Color(0xFF065F46)
