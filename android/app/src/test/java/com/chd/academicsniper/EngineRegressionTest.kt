@@ -1872,6 +1872,26 @@ class EngineRegressionTest {
         assertTrue("Manifest 必须声明 FileProvider", manifest.contains("androidx.core.content.FileProvider"))
     }
 
+    @Test
+    fun testAboutShareAppFeature() {
+        assertEquals(
+            "https://github.com/wxsanyi/chd-academic-sniper/releases/latest",
+            com.chd.academicsniper.core.AppSharer.SHARE_URL
+        )
+        val txt = com.chd.academicsniper.core.AppSharer.shareText("1.4.0")
+        assertTrue("分享文本包含版本号", txt.contains("v1.4.0"))
+        assertTrue("分享文本包含下载链接", txt.contains(com.chd.academicsniper.core.AppSharer.SHARE_URL))
+
+        val settingsSrc = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/SettingsScreen.kt")!!
+            .readText(Charsets.UTF_8)
+        assertTrue("关于页必须提供分享应用入口", settingsSrc.contains("title = \"分享应用\""))
+        assertTrue("分享弹窗必须支持扫码、分享链接与发安装包",
+            settingsSrc.contains("AppSharer.createQrBitmap") &&
+                settingsSrc.contains("AppSharer.shareLink") &&
+                settingsSrc.contains("AppSharer.shareInstalledApk")
+        )
+    }
+
 /** 从测试工作目录(android/app)逐级向上找源码文件, 兼容在不同目录下执行 Gradle */
     private fun findUp(relPath: String): File? {
         val normalized = relPath.replace('/', File.separatorChar)

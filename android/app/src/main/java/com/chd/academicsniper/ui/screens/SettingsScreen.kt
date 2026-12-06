@@ -6,8 +6,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,11 +26,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Login
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.OpenInBrowser
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -52,15 +58,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chd.academicsniper.BuildConfig
+import com.chd.academicsniper.core.AppSharer
 import com.chd.academicsniper.core.AppUpdater
 import com.chd.academicsniper.ui.AppViewModel
 import com.chd.academicsniper.ui.components.Badge
@@ -76,7 +88,9 @@ fun SettingsScreen(vm: AppViewModel) {
     }
     val cfg = vm.config
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var showBatteryGuideDialog by remember { mutableStateOf(false) }
+    var showShareDialog by remember { mutableStateOf(false) }
 
     var advanceMs by remember { mutableStateOf(cfg.advanceMs.toFloat()) }
     var intervalMs by remember { mutableStateOf(cfg.intervalMs.toFloat()) }
@@ -378,6 +392,12 @@ fun SettingsScreen(vm: AppViewModel) {
             )
             SettingsDivider()
             SettingsActionRow(
+                icon = Icons.Outlined.Share,
+                title = "分享应用",
+                onClick = { showShareDialog = true }
+            )
+            SettingsDivider()
+            SettingsActionRow(
                 icon = Icons.Outlined.OpenInBrowser,
                 title = "开源仓库",
                 trailingText = "${AppUpdater.GITHUB_OWNER}/${AppUpdater.GITHUB_REPO}",
@@ -386,6 +406,98 @@ fun SettingsScreen(vm: AppViewModel) {
         }
 
         Spacer(Modifier.height(12.dp))
+    }
+
+    if (showShareDialog) {
+        val qrBitmap = remember { AppSharer.createQrBitmap(AppSharer.SHARE_URL, 520) }
+        AlertDialog(
+            onDismissRequest = { showShareDialog = false },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("分享应用", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (qrBitmap != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color.White)
+                                .padding(12.dp)
+                        ) {
+                            Image(
+                                bitmap = qrBitmap.asImageBitmap(),
+                                contentDescription = "下载二维码",
+                                modifier = Modifier.size(180.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "扫码下载最新版 · v${BuildConfig.APP_VERSION_NAME}",
+                        fontSize = 12.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                showShareDialog = false
+                                if (!AppSharer.shareLink(context)) {
+                                    vm.toast = "无法调起系统分享"
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("分享链接", fontSize = 12.5.sp, maxLines = 1, softWrap = false)
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                showShareDialog = false
+                                if (!AppSharer.shareInstalledApk(context)) {
+                                    vm.toast = "导出安装包失败"
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.Android, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("发安装包", fontSize = 12.5.sp, maxLines = 1, softWrap = false)
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(AppSharer.SHARE_URL))
+                            vm.toast = "已复制下载链接"
+                            showShareDialog = false
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("复制下载链接", fontSize = 12.5.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showShareDialog = false }) {
+                    Text("关闭")
+                }
+            }
+        )
     }
 
     if (vm.updateDialogVisible && vm.availableUpdate != null) {
