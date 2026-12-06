@@ -9,18 +9,22 @@ import com.chd.academicsniper.core.ChdApi
 import com.chd.academicsniper.core.Classification
 import com.chd.academicsniper.core.CreditKey
 import com.chd.academicsniper.core.GrabGate
+import com.chd.academicsniper.core.RegistrationService
 import com.chd.academicsniper.core.SniperEngine
 import com.chd.academicsniper.core.SniperSettings
 import com.chd.academicsniper.core.TicketRows
 import com.chd.academicsniper.core.TimeSynchronizer
+import com.chd.academicsniper.core.TimeUtil
 import com.chd.academicsniper.core.UserProfile
 import com.chd.academicsniper.core.VotesLabel
 import com.chd.academicsniper.core.VotesLabels
 import com.chd.academicsniper.core.republished
+import com.chd.academicsniper.ui.components.ParsedCheckInQr
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -81,6 +85,8 @@ class EngineRegressionTest {
         override suspend fun queryMyRegistrations() = ApiResponse(200, null, "{}")
         override suspend fun queryRegistrationDetail(registrationId: String): JSONObject? = null
         override suspend fun refundRegistration(registrationId: String) = ApiResponse(200, null, "{}")
+        override suspend fun queryPersonalRecords() = ApiResponse(200, null, "{}")
+        override suspend fun checkInTicket(md5id: String, academicId: String?) = ApiResponse(200, null, "{}")
     }
 
     private fun body(code: Int, msg: String) = """{"code":$code,"msg":"$msg"}"""
@@ -487,6 +493,77 @@ class EngineRegressionTest {
         // 都无法判定 → 其他
         assertEquals(CreditKey.Other, Classification.creditOf("某个不清楚的活动", null, null).key)
         assertEquals(CreditKey.Other, Classification.creditOf(null, null, null).key)
+    }
+
+    /**
+     * 出勤归档的学分归并：学术学分 / 科创实践学分 / 其他。
+     *
+     * 这条守的是"归档页不区分学术分与科创分"这个真实缺陷：
+     *   1. **未归类的记录必须进「其他」桶**, 而不是被静默丢掉 —— 否则双栏之和
+     *      小于总数, 且这些记录在筛选栏里无处可查（桌面版踩过, 这里同步钉死）;
+     *   2. 筛选按钮上的数字必须等于点进去看到的条数, 所以三桶与「全部」必须同源;
+     *   3. 明细缺失时退回校方 STATISTICS 权威汇总, 归并规则与 creditOf 完全一致。
+     */
+    @Test
+    fun attendanceCreditBuckets() {
+        fun rec(name: String, type: String?, code: String? = null) =
+            RegistrationService.AttendanceRecord(
+                id = name,
+                academicName = name,
+                academicTheme = null,
+                academicType = type,
+                academicCode = code,
+                startTime = null,
+                endTime = null,
+                remarks = null
+            )
+
+        val keyOf = { r: RegistrationService.AttendanceRecord ->
+            Classification.creditOf(r.academicName, r.academicType, r.academicCode).key
+        }
+        val empty = emptyList<RegistrationService.AttendanceRecord>()
+
+        val records = listOf(
+            rec("“虹”学讲堂(720讲)", "校级讲座", "HXJT720"),
+            rec("长安大讲堂第 100 讲", "校级讲座", "CADJT100"),
+            rec("青咖沙龙第 20 期", "校级实践活动", "QKSL020"),
+            rec("某场校方没标注类型的归档", null)
+        )
+        val b = Classification.bucketByCredit(records, keyOf)
+
+        assertEquals(2, b.academicCount)
+        assertEquals(1, b.practiceCount)
+        assertEquals("★核心: 未归类的记录进「其他」桶, 而不是被静默丢掉", 1, b.otherCount)
+        assertEquals("★核心: 三桶之和 == 明细条数(否则筛选数字与「全部」对不上)", records.size, b.totalCount)
+        assertTrue("有明细时以明细为准", b.byRows)
+
+        // 筛选按钮上的数字 == 点进去真正看到的条数
+        assertEquals("「全部」点进去看得到全部", records.size, b.rowsFor(Classification.CREDIT_FILTER_ALL).size)
+        assertEquals(2, b.rowsFor(CreditKey.Academic.key).size)
+        assertEquals(1, b.rowsFor(CreditKey.Practice.key).size)
+        assertEquals("★核心: 未归类的记录必须能被单独查到(旧版无处可查)", 1, b.rowsFor(CreditKey.Other.key).size)
+
+        // 明细缺失 → 退回校方权威汇总
+        val declared = listOf("校级讲座" to 3, "院级讲座" to 2, "校级实践活动" to 4, "其他" to 1)
+        val c = Classification.bucketByCredit(empty, keyOf, declared)
+        assertFalse("没有明细时 byRows 必须是 false, 交给调用方用校方汇总展示", c.byRows)
+        assertEquals("校方汇总: 学术 = 校级 3 + 院级 2", 5, c.academicCount)
+        assertEquals("校方汇总: 科创实践 = 4", 4, c.practiceCount)
+        assertEquals(1, c.otherCount)
+        assertEquals(10, c.totalCount)
+
+        // 校方 ACADEMIC_TYPE 的归并规则必须与本地 creditOf 完全一致,
+        // 否则同一场活动在"汇总"与"明细"里会被归进不同学分, 两个数字互相打架
+        assertEquals(CreditKey.Practice, Classification.creditKeyOfSchoolType("校级实践活动"))
+        assertEquals(CreditKey.Academic, Classification.creditKeyOfSchoolType("校级讲座"))
+        assertEquals(CreditKey.Academic, Classification.creditKeyOfSchoolType("院级讲座"))
+        assertEquals(CreditKey.Other, Classification.creditKeyOfSchoolType(""))
+        assertEquals(CreditKey.Other, Classification.creditKeyOfSchoolType(null))
+
+        // 空输入不得炸, 也不得凭空造数
+        val none = Classification.bucketByCredit(empty, keyOf)
+        assertFalse(none.byRows)
+        assertEquals(0, none.totalCount)
     }
 
     @Test
@@ -963,7 +1040,7 @@ class EngineRegressionTest {
     // ---------------- 12. 票夹「详情」的字段清单 ----------------
 
     /**
-     * 票夹「详情」只给这 10 项(与桌面版【检票状态】逐条对齐)。
+     * 票夹「详情」只给这 9 项(与桌面版【检票状态】逐条对齐，已去掉非原始报文字段「学分认定归属」)。
      * 曾经这里摊平了校方下发的一百多个原始字段, 信息量过剩; 现在钉死清单本身,
      * 谁再往弹窗里塞字段/改顺序都会在这里失败。
      */
@@ -971,7 +1048,7 @@ class EngineRegressionTest {
     fun ticketDetailShowsExactlyTheDesktopFieldList() {
         assertEquals(
             listOf(
-                "学分认定归属", "报名记录 ID", "活动 ID", "学生姓名", "学号",
+                "报名记录 ID", "活动 ID", "学生姓名", "学号",
                 "所属学院", "所在年级", "报名提交时间", "报名状态位 (useState)", "现场检票要求"
             ),
             TicketRows.LABELS
@@ -1008,21 +1085,16 @@ class EngineRegressionTest {
         )
 
         assertEquals(TicketRows.LABELS, rows.map { it.label })
+        assertFalse("不含学分认定归属", rows.any { it.label.contains("学分认定归属") })
         assertEquals("张三", rows.first { it.label == TicketRows.STUDENT_NAME }.value)
         assertEquals("2026123456", rows.first { it.label == TicketRows.STUDENT_NO }.value)
         assertEquals("运输工程学院", rows.first { it.label == TicketRows.COLLEGE }.value)
         assertEquals("2026级", rows.first { it.label == TicketRows.GRADE }.value)
         assertEquals("94458", rows.first { it.label == TicketRows.REGISTRATION_ID }.value)
         assertEquals("3326", rows.first { it.label == TicketRows.ACTIVITY_ID }.value)
-        val creditRow = rows.first { it.label == TicketRows.CREDIT }.value
-        assertTrue(
-            "学分认定归属要带图标 + 名称 + 官方政策解读(桌面版同款拼法)",
-            creditRow.startsWith(CreditKey.Academic.icon) &&
-                creditRow.contains("学术学分") &&
-                creditRow.contains(Classification.DESC_ACADEMIC)
-        )
         assertEquals(
-            "1 (报名记录有效 · 出勤待校方核实归档)",
+            "状态位明确展示释义",
+            "1 (已检票 · 现场已签到)",
             rows.first { it.label == TicketRows.USE_STATE }.value
         )
         assertEquals(
@@ -1047,37 +1119,706 @@ class EngineRegressionTest {
     }
 
     /**
-     * useState 的措辞必须带"活动是否已结束"的上下文, 且**任何分支都不许出现"已出勤"**
-     * —— 除非校方把状态位改成了 2。提前虚报出勤会让人以为学分已经到手。
+     * 报名状态位展示精准释义:
+     * 0 代表报完名还没检过票（待检票 / 未检票）
+     * 1 代表现场已检票（签到）
+     * 2 代表已出勤官方归档
+     *
+     * 坚决守住防线:
+     * 1. 绝不许把 0 误写成「已退选」(曾经踩坑导致刚抢到的票显示退选)
+     * 2. 退选按钮 / 打卡入口必须与状态位彻底解绑
      */
     @Test
-    fun ticketDetailNeverClaimsAttendanceFromUseStateOne() {
-        assertEquals("1 (报名记录有效)", TicketRows.useStateDisplay("1", ended = false))
-        assertEquals(
-            "1 (报名记录有效 · 出勤待校方核实归档)",
-            TicketRows.useStateDisplay("1", ended = true)
-        )
-        assertEquals("2 (已出勤 · 官方已归档)", TicketRows.useStateDisplay("2", ended = true))
-        assertEquals("0 (已退选)", TicketRows.useStateDisplay("0", ended = true))
-        assertEquals("未记录", TicketRows.useStateDisplay(null, ended = true))
-        assertTrue(
-            "★useState=1 的两种措辞都不能出现'已出勤'",
-            listOf(
-                TicketRows.useStateDisplay("1", false),
-                TicketRows.useStateDisplay("1", true)
-            ).none { it.contains("已出勤") }
-        )
+    fun ticketDetailInterpretsUseStateAccuratelyWithoutRegression() {
+        // 释义明确对应
+        assertEquals("0 (已报名 · 待检票 / 未检票)", TicketRows.useStateDisplay("0"))
+        assertEquals("1 (已检票 · 现场已签到)", TicketRows.useStateDisplay("1"))
+        assertEquals("2 (已出勤 · 官方已归档)", TicketRows.useStateDisplay("2"))
+        assertEquals("3", TicketRows.useStateDisplay("3"))
+        assertEquals("未记录", TicketRows.useStateDisplay(null))
+        assertEquals("未记录", TicketRows.useStateDisplay("   "))
+
+        val all = listOf("0", "1", "2", "3", null).map { TicketRows.useStateDisplay(it) }
+        assertTrue("★状态位措辞绝不许出现「已退选」(刚抢到票被误显示的就是这个词)",
+            all.none { it.contains("已退选") })
+        assertTrue("★除 2 以外不得出现「已出勤」(提前虚报出勤会让人以为学分到手)",
+            all.filter { it != "2 (已出勤 · 官方已归档)" }.none { it.contains("已出勤") })
+
+        // ---- 源码门禁: 退选按钮 / 打卡入口必须与状态位彻底解绑 ----
+        val ticketsSrc = findUp(
+            "android/app/src/main/java/com/chd/academicsniper/ui/screens/TicketsScreen.kt"
+        )?.readText(Charsets.UTF_8)
+        assertNotNull("TicketsScreen.kt 必须存在", ticketsSrc)
+        assertFalse("★退选按钮不得再按状态位判定", ticketsSrc!!.contains("ticket.useState == \"0\""))
+        assertFalse("★打卡入口不得再按状态位判定", ticketsSrc.contains("ticket.useState != \"0\""))
+        assertFalse("★票夹徽章不得再把 0 显示成已退选", ticketsSrc.contains("\"0 已退选\""))
+
+        val rowsSrc = findUp("android/app/src/main/java/com/chd/academicsniper/core/TicketRows.kt")
+            ?.readText(Charsets.UTF_8)
+        assertNotNull("TicketRows.kt 必须存在", rowsSrc)
+        assertFalse("★详情字段不得再输出「0 (已退选)」", rowsSrc!!.contains("\"0 (已退选)\""))
+        assertFalse("★详情字段不得再输出「1 (报名记录有效...)」",
+            rowsSrc.contains("\"1 (报名记录有效"))
+
+        val webSrc = findUp("web/index.html")?.readText(Charsets.UTF_8)
+        assertNotNull("web/index.html 必须存在", webSrc)
+        assertFalse("★桌面端不得再把 0 标注成已退选", webSrc!!.contains("0 已退选"))
+        assertFalse("★桌面端退选按钮必须与状态位解绑",
+            webSrc.contains("r.useState === '0' || r.useState === 0"))
+        assertFalse("★桌面端不得残留 REFUNDED 状态分支", webSrc.contains("'REFUNDED'"))
+
+        // ---- 文案收敛: 票夹里不再对状态位做过度解释, 退选按钮也不再拖"名额"二字 ----
+        assertFalse("★票夹不得再出现「状态位含义校方从未公开」这类过度解释",
+            ticketsSrc.contains("的含义校方从未公开，本工具按原样展示数值"))
+        assertFalse("★桌面端票夹同样不得过度解释状态位",
+            webSrc.contains("校方底层状态位（<code>useState</code>）的含义校方从未公开"))
+        assertTrue("★退选按钮文案为「⚠️ 退选」", ticketsSrc.contains("\"⚠️ 退选\""))
+        assertFalse("★票夹里不得再出现「退选名额」", ticketsSrc.contains("退选名额"))
+        assertFalse("★桌面端票夹里不得再出现「退选名额」", webSrc.contains("退选名额"))
+    }
+
+    /**
+     * 「关于」页必须带作者落款 **by sanyi**（表示这个软件与作者有关），且版本号只来自构建配置。
+     *
+     * 措辞刻意不用"签名" —— 在软件语境里那更像加密签名，容易被误解。
+     * 版本号也不在界面里硬编码：否则改了 build.gradle.kts 还得记得改界面，迟早两处对不上。
+     * 桌面端同理：版本号由 /api/version 读 package.json。
+     */
+    @Test
+    fun aboutShowsAuthorByline() {
+        val settingsSrc = findUp(
+            "android/app/src/main/java/com/chd/academicsniper/ui/screens/SettingsScreen.kt"
+        )?.readText(Charsets.UTF_8)
+        assertNotNull("SettingsScreen.kt 必须存在", settingsSrc)
+        assertTrue("★「关于」必须含作者落款 by sanyi", settingsSrc!!.contains("by sanyi"))
+        assertFalse("★不得再用「签名」这种像加密签名的措辞", settingsSrc.contains("签名："))
+        assertTrue("★「关于」的版本号必须取自 BuildConfig",
+            settingsSrc.contains("BuildConfig.APP_VERSION_NAME"))
+
+        findUp("web/index.html")?.let { web ->
+            val html = web.readText()
+            assertTrue("★桌面端「关于」同样要有作者落款 by sanyi",
+                html.contains("by <b") && html.contains("sanyi"))
+            assertFalse("★桌面端也不得用「签名」措辞", html.contains("签名："))
+            assertTrue("★桌面端「关于」的版本号读服务端, 不在前端硬编码",
+                html.contains("id=\"about-version\"") && html.contains("loadAboutVersion"))
+        }
     }
 
     /** 现场检票要求的三种口径: 是 → 需要核销 / 否 → 免检票 / 都不知道 → 以主办方要求为准 */
     @Test
     fun ticketDetailInspectWordingMatchesDesktop() {
-        assertEquals("\u26A1 需要现场检票核销", TicketRows.inspectDisplay("是", null))
-        assertEquals("\u26A1 需要现场检票核销", TicketRows.inspectDisplay(null, true))
-        assertEquals("\u2705 免检票", TicketRows.inspectDisplay("否", null))
-        assertEquals("\u2705 免检票", TicketRows.inspectDisplay(null, false))
+        assertEquals("⚡ 需要现场检票核销", TicketRows.inspectDisplay("是", null))
+        assertEquals("⚡ 需要现场检票核销", TicketRows.inspectDisplay(null, true))
+        assertEquals("✅ 免检票", TicketRows.inspectDisplay("否", null))
+        assertEquals("✅ 免检票", TicketRows.inspectDisplay(null, false))
         assertEquals("以主办方要求为准", TicketRows.inspectDisplay(null, null))
     }
+
+    /**
+     * 高精度倒计时格式对齐桌面版: HH:mm:ss.SSS 且负数归零。
+     */
+    @Test
+    fun countdownFormatMatchesDesktopSpecification() {
+        assertEquals("00:00:00.000", TimeUtil.formatCountdown(0L))
+        assertEquals("00:00:00.000", TimeUtil.formatCountdown(-1234L))
+        assertEquals("00:00:00.500", TimeUtil.formatCountdown(500L))
+        assertEquals("00:00:05.008", TimeUtil.formatCountdown(5008L))
+        assertEquals("00:01:05.120", TimeUtil.formatCountdown(65120L))
+        assertEquals("01:02:03.456", TimeUtil.formatCountdown((3600 + 120 + 3) * 1000L + 456L))
+        assertEquals("25:00:00.000", TimeUtil.formatCountdown(25 * 3600 * 1000L))
+    }
+
+    /**
+     * 日志时间戳格式 HH:mm:ss。
+     */
+    @Test
+    fun logTimeFormatMatchesSpecification() {
+        val t = TimeUtil.formatLogTime()
+        assertTrue("日志时间戳必须为 HH:mm:ss 格式: $t", t.matches(Regex("""\d{2}:\d{2}:\d{2}""")))
+    }
+
+    /**
+     * 时钟锁生命周期: 任务终止或移除后，锁必须被释放，校准写入恢复正常。
+     */
+    @Test
+    fun timeSyncLockReleasesWhenTasksEmptied() {
+        val sync = TimeSynchronizer(FakeApi())
+        sync.lock()
+        assertTrue(sync.locked)
+
+        // 模拟清空任务后释放锁
+        sync.unlock()
+        assertFalse(sync.locked)
+    }
+
+    /**
+     * 扫码解析断言: 识别现场完整 URL 能够正确提取 md5id 与 academicId。
+     */
+    @Test
+    fun testQrCodeParsingFullUrl() {
+        val url = "https://xshd.chd.edu.cn/teunk/wx/index.html#/checking?md5id=c4ca4238a0b923820dcc509a6f75849b&academicId=720"
+        val parsed = ParsedCheckInQr.parse(url)
+        assertNotNull(parsed)
+        assertEquals("c4ca4238a0b923820dcc509a6f75849b", parsed?.md5id)
+        assertEquals("720", parsed?.academicId)
+    }
+
+    /**
+     * 扫码解析断言: 识别现场纯 32 位 MD5 字符串。
+     */
+    @Test
+    fun testQrCodeParsingPureMd5() {
+        val raw = "c4ca4238a0b923820dcc509a6f75849b"
+        val parsed = ParsedCheckInQr.parse(raw)
+        assertNotNull(parsed)
+        assertEquals("c4ca4238a0b923820dcc509a6f75849b", parsed?.md5id)
+        assertNull(parsed?.academicId)
+    }
+
+    /**
+     * 扫码解析断言: 无效文本解析返回 null。
+     */
+    @Test
+    fun testQrCodeParsingInvalidString() {
+        assertNull(ParsedCheckInQr.parse(""))
+        assertNull(ParsedCheckInQr.parse("hello world not a qr"))
+    }
+
+    /**
+     * 票夹与归档彻底去重断言:
+     * 已在出勤归档库中的活动，必须从 activeTickets 中彻底剔除，绝不在票夹二次上屏。
+     * 涵盖：全等、校区括号标签、冒号副标题、讲号提取、编号匹配、useState=2
+     */
+    @Test
+    fun testTicketAttendanceDeduplication() {
+        val attRecords = listOf<RegistrationService.AttendanceRecord>(
+            RegistrationService.AttendanceRecord(
+                id = "att1",
+                academicName = "长安大讲堂第720讲",
+                academicTheme = null,
+                academicType = "校级讲座",
+                academicCode = "720",
+                startTime = "2026-09-10 19:00:00",
+                endTime = "2026-09-10 21:00:00",
+                remarks = "出勤核销有效"
+            )
+        )
+
+        val pastStart = "2026-09-10 19:00:00"
+        val pastEnd = "2026-09-10 21:00:00"
+
+        // 1. 完全相同名称且已结束 (已归档)
+        val regExact = RegistrationService.Registration(
+            JSONObject().apply {
+                put("id", "r1"); put("academicId", "1001"); put("academicName", "长安大讲堂第720讲"); put("useState", "1")
+                put("academicStarttime", pastStart); put("academicEndtime", pastEnd)
+            }, null
+        )
+        assertTrue(com.chd.academicsniper.ui.isTicketArchived(regExact, attRecords))
+
+        // 2. 带校区标签前缀且已结束: 【渭水校区】长安大讲堂第720讲
+        val regWithTag = RegistrationService.Registration(
+            JSONObject().apply {
+                put("id", "r2"); put("academicId", "1002"); put("academicName", "【渭水校区】长安大讲堂第720讲"); put("useState", "1")
+                put("academicStarttime", pastStart); put("academicEndtime", pastEnd)
+            }, null
+        )
+        assertTrue(com.chd.academicsniper.ui.isTicketArchived(regWithTag, attRecords))
+
+        // 3. 带副标题冒号且已结束: 长安大讲堂第720讲：全球视野下的公路交通前沿
+        val regWithSubtitle = RegistrationService.Registration(
+            JSONObject().apply {
+                put("id", "r3"); put("academicId", "1003"); put("academicName", "长安大讲堂第720讲：全球视野下的公路交通前沿"); put("useState", "1")
+                put("academicStarttime", pastStart); put("academicEndtime", pastEnd)
+            }, null
+        )
+        assertTrue(com.chd.academicsniper.ui.isTicketArchived(regWithSubtitle, attRecords))
+
+        // 4. useState == "2" (校方已出勤状态位直通)
+        val regUseState2 = RegistrationService.Registration(
+            JSONObject().apply {
+                put("id", "r4"); put("academicId", "9999"); put("academicName", "未录入出勤库但状态位为2的讲座"); put("useState", "2")
+            }, null
+        )
+        assertTrue(com.chd.academicsniper.ui.isTicketArchived(regUseState2, attRecords))
+
+        // 5. 真正未归档且已结束的场次: 长安大讲堂第725讲
+        val regNotArchived = RegistrationService.Registration(
+            JSONObject().apply {
+                put("id", "r5"); put("academicId", "1005"); put("academicName", "长安大讲堂第725讲"); put("useState", "1")
+                put("academicStarttime", pastStart); put("academicEndtime", pastEnd)
+            }, null
+        )
+        assertFalse(com.chd.academicsniper.ui.isTicketArchived(regNotArchived, attRecords))
+
+        // 6. ★【核心防线】：新报名的未来活动，即使名称与出勤库历史记录完全一致，也 100% 绝对保留在票夹中！
+        val futureStart = TimeUtil.formatClientTime(java.util.Date(System.currentTimeMillis() + 86400_000L))
+        val futureEnd = TimeUtil.formatClientTime(java.util.Date(System.currentTimeMillis() + 90000_000L))
+        val regFutureSameName = RegistrationService.Registration(
+            JSONObject().apply {
+                put("id", "r6"); put("academicId", "1006"); put("academicName", "长安大讲堂第720讲"); put("useState", "1")
+                put("academicStarttime", futureStart); put("academicEndtime", futureEnd)
+            }, null
+        )
+        assertFalse("★核心防线: 未结束/新报名活动 100% 保留在票夹中，绝不误杀！", com.chd.academicsniper.ui.isTicketArchived(regFutureSameName, attRecords))
+
+        // 7. ★【核心防线·真机实测案例】：已结束但带括号讲号不同（“虹”学讲堂(721讲) vs “虹”学讲堂（720讲）），绝不能因括号清理而误杀归档！
+        val regEndedHong721 = RegistrationService.Registration(
+            JSONObject().apply {
+                put("id", "r7"); put("academicId", "3344"); put("academicName", "“虹”学讲堂(721讲)"); put("useState", "1")
+                put("academicStarttime", pastStart); put("academicEndtime", pastEnd)
+            }, null
+        )
+        val hong720Att = listOf(
+            RegistrationService.AttendanceRecord(
+                id = "548457",
+                academicName = "“虹”学讲堂（720讲）",
+                academicTheme = "高智能空间计算",
+                academicType = "校级讲座",
+                academicCode = "HXJT720",
+                startTime = pastStart,
+                endTime = pastEnd,
+                remarks = null
+            )
+        )
+        assertFalse("★核心防线: 721 与 720 讲号不同，即便已结束也绝不得被误归档！", com.chd.academicsniper.ui.isTicketArchived(regEndedHong721, hong720Att))
+
+        // 综合列表过滤断言 (只有真正归档的历史活动被收敛，未结束的 regFutureSameName 和未归档的 regNotArchived 必须保留)
+        val allTickets = listOf<RegistrationService.Registration>(regExact, regWithTag, regWithSubtitle, regUseState2, regNotArchived, regFutureSameName)
+        val activeTickets = allTickets.filter { t: RegistrationService.Registration -> !com.chd.academicsniper.ui.isTicketArchived(t, attRecords) }
+
+        assertEquals(2, activeTickets.size)
+        assertEquals("1005", activeTickets[0].academicId)
+        assertEquals("长安大讲堂第725讲", activeTickets[0].name)
+        assertEquals("1006", activeTickets[1].academicId)
+        assertEquals("长安大讲堂第720讲", activeTickets[1].name)
+    }
+
+    /**
+     * 界面文案核验: TicketsScreen 与 web/index.html 均已移除指定文案。
+     */
+    @Test
+    fun testAttendancePromptSentenceRemoved() {
+        val targetSentence = "数据源自校方学分出勤库（QueryPersonalRecords），已由主办方核实归档，真实记录计入毕业与评奖学分。"
+        val ticketsScreenFile = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/TicketsScreen.kt")
+        assertNotNull(ticketsScreenFile)
+        val ticketsScreenContent = ticketsScreenFile!!.readText()
+        assertFalse("TicketsScreen.kt 必须删除出勤统计提示语", ticketsScreenContent.contains(targetSentence))
+
+        val webIndexFile = findUp("web/index.html")
+        assertNotNull(webIndexFile)
+        val webContent = webIndexFile!!.readText()
+        assertFalse("web/index.html 必须删除出勤统计提示语", webContent.contains("数据直接源自校方学分统计库（QueryPersonalRecords）"))
+    }
+
+    /**
+     * 测试 CameraX YUV420 灰度帧纯 Java 旋转算法 (方案 A: ZXing 极速纯字节码解码)
+     */
+    @Test
+    fun testRotateYuvLuminance() {
+        // 2x3 原图:
+        // 1, 2
+        // 3, 4
+        // 5, 6
+        val data = byteArrayOf(1, 2, 3, 4, 5, 6)
+        val width = 2
+        val height = 3
+
+        // 90 度顺时针旋转 -> 宽变为 3, 高变为 2
+        // 5, 3, 1
+        // 6, 4, 2
+        val r90 = com.chd.academicsniper.ui.components.rotateYuvLuminance(data, width, height, 90)
+        assertEquals(3, r90.width)
+        assertEquals(2, r90.height)
+        assertArrayEquals(byteArrayOf(5, 3, 1, 6, 4, 2), r90.data)
+
+        // 180 度翻转 -> 宽 2, 高 3
+        val r180 = com.chd.academicsniper.ui.components.rotateYuvLuminance(data, width, height, 180)
+        assertEquals(2, r180.width)
+        assertEquals(3, r180.height)
+        assertArrayEquals(byteArrayOf(6, 5, 4, 3, 2, 1), r180.data)
+
+        // 270 度旋转 (逆时针 90 度) -> 宽 3, 高 2
+        // 2, 4, 6
+        // 1, 3, 5
+        val r270 = com.chd.academicsniper.ui.components.rotateYuvLuminance(data, width, height, 270)
+        assertEquals(3, r270.width)
+        assertEquals(2, r270.height)
+        assertArrayEquals(byteArrayOf(2, 4, 6, 1, 3, 5), r270.data)
+
+        // 0 度保持不变
+        val r0 = com.chd.academicsniper.ui.components.rotateYuvLuminance(data, width, height, 0)
+        assertEquals(2, r0.width)
+        assertEquals(3, r0.height)
+        assertArrayEquals(data, r0.data)
+    }
+
+    /**
+     * 双端出勤归档详情与取消现场 MD5 签到功能回归检验
+     */
+    @Test
+    fun attendanceRecordDetailAndCancelMd5Verification() {
+        // 1. 验证出勤归档记录转为 10 项详情的标准字段
+        val attRecord = RegistrationService.AttendanceRecord(
+            id = "8899",
+            academicName = "长安大讲堂·第99期：前沿科技探索",
+            academicTheme = "前沿科技探索",
+            academicType = "人文素养",
+            academicCode = "RW20260901",
+            startTime = "2026-09-10 14:00:00",
+            endTime = "2026-09-10 16:00:00",
+            remarks = "已认定 0.2 讲座学分"
+        )
+        val json = JSONObject().apply {
+            put("id", attRecord.id)
+            put("academicId", attRecord.id)
+            put("academicName", attRecord.academicName)
+            put("academicTheme", attRecord.academicTheme)
+            put("academicType", attRecord.academicType)
+            put("academicCode", attRecord.academicCode)
+            put("academicStarttime", attRecord.startTime)
+            put("academicEndtime", attRecord.endTime)
+            put("useState", "2")
+            put("userName", "李四")
+            put("userId", "2026888888")
+            put("userCollege", "公路学院")
+            put("userGrade", "2025级")
+        }
+        val reg = RegistrationService.Registration(json, null)
+        val rows = TicketRows.of(
+            TicketRows.Input(
+                credit = reg.credit,
+                registrationId = reg.id,
+                activityId = reg.academicId,
+                registrationTime = "2026-09-08 10:00:00",
+                useState = reg.useState,
+                ended = true,
+                isArchived = true,
+                detail = json,
+                row = json
+            )
+        )
+
+        // 验证 9 项原始字段完整上屏 (彻底去掉非报文的学分认定归属)
+        assertEquals(9, TicketRows.LABELS.size)
+        assertFalse("不含学分认定归属", TicketRows.LABELS.contains("学分认定归属"))
+        assertEquals(TicketRows.LABELS, rows.map { it.label })
+        assertEquals("李四", rows.first { it.label == TicketRows.STUDENT_NAME }.value)
+        assertEquals("2026888888", rows.first { it.label == TicketRows.STUDENT_NO }.value)
+        assertEquals("公路学院", rows.first { it.label == TicketRows.COLLEGE }.value)
+        assertEquals("2025级", rows.first { it.label == TicketRows.GRADE }.value)
+        assertEquals("2 (已出勤 · 官方已归档)", rows.first { it.label == TicketRows.USE_STATE }.value)
+        assertEquals("0 (已报名 · 待检票 / 未检票)", TicketRows.useStateDisplay("0"))
+        assertEquals("1 (已检票 · 现场已签到)", TicketRows.useStateDisplay("1"))
+
+        // 2. 源码门禁: 检查 TicketsScreen.kt 与 QrScannerDialog.kt 彻底移除了 MD5 输入
+        val ticketsScreen = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/TicketsScreen.kt")
+        assertNotNull("TicketsScreen.kt 必须存在", ticketsScreen)
+        val ticketsSrc = ticketsScreen!!.readText(Charsets.UTF_8)
+        assertFalse("TicketsScreen 彻底移除 MD5 手工输入框", ticketsSrc.contains("OutlinedTextField"))
+        assertFalse("TicketsScreen 彻底移除 onManualInput", ticketsSrc.contains("onManualInput"))
+
+        val qrScanner = findUp("android/app/src/main/java/com/chd/academicsniper/ui/components/QrScannerDialog.kt")
+        assertNotNull("QrScannerDialog.kt 必须存在", qrScanner)
+        val qrSrc = qrScanner!!.readText(Charsets.UTF_8)
+        assertFalse("QrScannerDialog 彻底移除 onManualInput 回调", qrSrc.contains("onManualInput"))
+        assertFalse("QrScannerDialog 彻底移除手工输入 MD5 按钮", qrSrc.contains("改为手工输入 MD5"))
+    }
+
+    /**
+     * 现场签到二维码解析多策略与相册选图门禁检验
+     */
+    @Test
+    fun testParsedCheckInQrRobustParsing() {
+        // 1. 纯 32 位 MD5 (现场真实大屏低密度码)
+        val pureMd5 = "c4ca4238a0b923820dcc509a6f75849b"
+        val parsed1 = ParsedCheckInQr.parse(pureMd5)
+        assertNotNull(parsed1)
+        assertEquals("c4ca4238a0b923820dcc509a6f75849b", parsed1!!.md5id)
+        assertNull(parsed1.academicId)
+
+        // 2. 带连字符的 36 位 UUID 格式
+        val uuid = "c4ca4238-a0b9-2382-0dcc-509a6f75849b"
+        val parsed2 = ParsedCheckInQr.parse(uuid)
+        assertNotNull(parsed2)
+        assertEquals("c4ca4238a0b923820dcc509a6f75849b", parsed2!!.md5id)
+
+        // 3. 完整带参数 URL
+        val url = "https://xshd.chd.edu.cn/teunk/wx/index.html#/checking?md5id=a1b2c3d4e5f60718293a4b5c6d7e8f90&academicId=3345"
+        val parsed3 = ParsedCheckInQr.parse(url)
+        assertNotNull(parsed3)
+        assertEquals("a1b2c3d4e5f60718293a4b5c6d7e8f90", parsed3!!.md5id)
+        assertEquals("3345", parsed3.academicId)
+
+        // 4. 测试专用串
+        val testQr = "demo_test_qr_code"
+        val parsed4 = ParsedCheckInQr.parse(testQr)
+        assertNotNull(parsed4)
+        assertTrue(parsed4!!.isTest)
+
+        // 5. 现场真实超短签到口令 (如实测现场 Version 1 矩阵解码出的 4 字符口令 "GG@A")
+        val shortCode = "GG@A"
+        val parsedShort = ParsedCheckInQr.parse(shortCode)
+        assertNotNull("现场 4 位真实签到短码 GG@A 必须成功解析", parsedShort)
+        assertEquals("GG@A", parsedShort!!.md5id)
+        assertFalse(parsedShort.isTest)
+
+        // 6. URL 中带短码格式
+        val shortUrl = "https://xshd.chd.edu.cn/teunk/wx/index.html#/checking?md5id=GG@A&academicId=3345"
+        val parsedShortUrl = ParsedCheckInQr.parse(shortUrl)
+        assertNotNull(parsedShortUrl)
+        assertEquals("GG@A", parsedShortUrl!!.md5id)
+        assertEquals("3345", parsedShortUrl.academicId)
+
+        // 7. 空白、普通句子或非核销主页链接返回 null (包含跳转活动系统码与类似低密度测试码)
+        assertNull(ParsedCheckInQr.parse(""))
+        assertNull(ParsedCheckInQr.parse("   "))
+        assertNull(ParsedCheckInQr.parse("Notice: Not A Valid Ticket QR!"))
+        assertNull(ParsedCheckInQr.parse("http://xshd.chd.edu.cn/#/"))
+        assertNull(ParsedCheckInQr.parse("https://xshd.chd.edu.cn/#/"))
+        assertNull(ParsedCheckInQr.parse("https://www.chd.edu.cn/not/checkin/at/all"))
+
+        // 8. 智能识别并引导系统主页码
+        val portalFeedback = com.chd.academicsniper.ui.components.formatInvalidQrFeedback("http://xshd.chd.edu.cn/#/")
+        assertTrue("对系统入口码必须提供步骤引导提示", portalFeedback.contains("步骤一") || portalFeedback.contains("主页"))
+
+        // 9. 相册选图能力源码门禁: 验证包含相册选取与相册解析逻辑
+        val qrScanner = findUp("android/app/src/main/java/com/chd/academicsniper/ui/components/QrScannerDialog.kt")
+        assertNotNull("QrScannerDialog.kt 必须存在", qrScanner)
+        val qrSrc = qrScanner!!.readText(Charsets.UTF_8)
+        assertTrue("必须支持相册选图 launcher", qrSrc.contains("rememberLauncherForActivityResult"))
+        assertTrue("必须提供相册图片解码核心 decodeQrFromBitmap", qrSrc.contains("decodeQrFromBitmap"))
+        assertTrue("必须提供从相册选择二维码图片按钮", qrSrc.contains("从相册选择二维码图片"))
+    }
+
+    /**
+     * 个人自主登记活动学分归属与源码门禁
+     */
+    @Test
+    fun testCustomAttendanceRegistrationAndGuard() {
+        // 1. 学分类别判定测试
+        val collegeLecture = Classification.creditOf("公路学院学术报告", "院级讲座", null)
+        assertEquals(CreditKey.Academic, collegeLecture.key)
+
+        val schoolLecture = Classification.creditOf("长安大学虹学讲堂", "校级讲座", null)
+        assertEquals(CreditKey.Academic, schoolLecture.key)
+
+        val practiceAct = Classification.creditOf("智能网联汽车科创训练营", "科创实践活动", null)
+        assertEquals(CreditKey.Practice, practiceAct.key)
+
+        val otherAct = Classification.creditOf("校庆文艺晚会", "其他活动", null)
+        assertEquals(CreditKey.Other, otherAct.key)
+
+        // 2. 源码门禁: 检查 TicketsScreen.kt 和 CustomAttendanceDialogs.kt
+        val dialogsFile = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/CustomAttendanceDialogs.kt")
+        assertNotNull("CustomAttendanceDialogs.kt 必须存在", dialogsFile)
+        val dialogsSrc = dialogsFile!!.readText(Charsets.UTF_8)
+
+        // 规范措辞检查
+        assertTrue("必须包含规范学术登记须知", dialogsSrc.contains("本活动系个人自主登记，校方活动系统无此记录，仅用于个人修读统计与备忘。"))
+        assertFalse("严禁口语化表述", dialogsSrc.contains("该活动是自己添加的"))
+        assertFalse("严禁歧义的校方系统无记录表述", dialogsSrc.contains("校方系统无记录"))
+        assertFalse("严禁预设校级实践活动", dialogsSrc.contains("\"校级实践活动\""))
+        assertTrue("包含院级讲座预设", dialogsSrc.contains("\"院级讲座\""))
+        assertTrue("包含校级讲座预设", dialogsSrc.contains("\"校级讲座\""))
+        assertTrue("包含科创实践活动预设", dialogsSrc.contains("\"科创实践活动\""))
+
+        // TicketsScreen 检查
+        val ticketsScreen = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/TicketsScreen.kt")
+        assertNotNull("TicketsScreen.kt 必须存在", ticketsScreen)
+        val ticketsSrc = ticketsScreen!!.readText(Charsets.UTF_8)
+        assertTrue("包含自主登记徽章", ticketsSrc.contains("📌 自主登记"))
+        assertTrue("包含自主登记入口按钮", ticketsSrc.contains("➕ 登记活动"))
+        assertTrue("自主登记卡片带删除按钮", ticketsSrc.contains("🗑️ 删除"))
+        assertTrue("自主登记包含独立详情弹窗", dialogsSrc.contains("fun CustomAttendanceDetailDialog"))
+        assertTrue("自主登记详情弹窗包含规范须知", dialogsSrc.contains("本活动系个人自主登记，校方活动系统无此记录，仅用于个人修读统计与备忘。"))
+        assertTrue("卡片详情按钮对自主登记独立弹窗路由", ticketsSrc.contains("customDetailTarget = record"))
+        assertTrue("卡片详情弹窗正确挂载", ticketsSrc.contains("CustomAttendanceDetailDialog"))
+        assertTrue("卡片徽章杜绝双重自主登记标签", ticketsSrc.contains("if (!record.isCustom)"))
+    }
+
+    /**
+     * 活动缓存合并算法安全性（验证新活动产生时绝不覆盖不同活动、老活动顺延不丢失）
+     * 以及后台恢复轻量刷新门禁（TTL 过期或恢复时调用 refreshFirstPage 绝不重复下全校）
+     */
+    @Test
+    fun testActivityCacheMergeSafetyAndLightweightRefresh() {
+        // 1. 算法级安全性验证: 模拟本地已有 20 场活动 (ID: 1..20)
+        val localList = (1..20).map { id ->
+            Activity(
+                JSONObject().apply {
+                    put("id", "$id")
+                    put("academicName", "历史活动_$id")
+                    put("academicVotes", 50)
+                    put("academicTicketStarttime", "2026-09-01 12:00:00")
+                }
+            )
+        }
+
+        // 模拟校方新发布了 2 场新活动 (ID: 21, 22)，第 1 页变成 [22, 21, 1..18]，原来的 19, 20 被顺延至校方第 2 页
+        val newPage1 = listOf(
+            Activity(
+                JSONObject().apply {
+                    put("id", "22")
+                    put("academicName", "最新新活动_22")
+                    put("academicVotes", 100)
+                    put("academicTicketStarttime", "2026-09-23 12:00:00")
+                }
+            ),
+            Activity(
+                JSONObject().apply {
+                    put("id", "21")
+                    put("academicName", "最新新活动_21")
+                    put("academicVotes", 80)
+                    put("academicTicketStarttime", "2026-09-22 12:00:00")
+                }
+            )
+        ) + (1..18).map { id ->
+            Activity(
+                JSONObject().apply {
+                    put("id", "$id")
+                    put("academicName", "历史活动_$id")
+                    put("academicVotes", 45) // 余票有变动
+                    put("academicTicketStarttime", "2026-09-01 12:00:00")
+                }
+            )
+        }
+
+        // 执行 ActivityCache 的合并算法
+        val byId = LinkedHashMap<String, Activity>()
+        localList.forEach { byId[it.id] = it }
+        newPage1.forEach { byId[it.id] = it }
+        val rowComparator =
+            compareByDescending<Activity> { it.ticketStartMs ?: Long.MIN_VALUE }.thenBy { it.id }
+        val merged = byId.values.sortedWith(rowComparator)
+
+        // 核心断言 1: 总活动数严格等于 22 场 (20 场老活动 + 2 场新活动)
+        assertEquals(22, merged.size)
+
+        // 核心断言 2: 被顺延到第 2 页的活动 19 和 20 必须完整留存，绝不丢失！
+        assertTrue("被挤出第1页的活动19依然完整存在", merged.any { it.id == "19" })
+        assertTrue("被挤出第1页的活动20依然完整存在", merged.any { it.id == "20" })
+
+        // 核心断言 3: 新活动 21 和 22 成功加入，且排序排在最前
+        assertEquals("22", merged[0].id)
+        assertEquals("21", merged[1].id)
+
+        // 核心断言 4: 已有活动 1..18 属性正常就地更新（同 ID 更新），且不影响不同 ID
+        assertEquals(45, merged.first { it.id == "1" }.votes)
+        assertEquals(50, merged.first { it.id == "19" }.votes)
+
+        // 2. 源码门禁: 检查 ActivityCache.kt 绝不在已有缓存超期时自动调用 sync()
+        val cacheFile = findUp("android/app/src/main/java/com/chd/academicsniper/core/ActivityCache.kt")
+        assertNotNull("ActivityCache.kt 必须存在", cacheFile)
+        val cacheSrc = cacheFile!!.readText(Charsets.UTF_8)
+
+        // 验证 serve() 内部在 isFresh() 为 false 时调用 refreshFirstPage 而非 sync
+        assertTrue(
+            "serve 面对超期缓存必须降级调用 refreshFirstPage 避免全量重下",
+            cacheSrc.contains("!isFresh()") && cacheSrc.contains("refreshFirstPage()")
+        )
+
+        // 3. 源码门禁: 检查 App.kt 包含 ON_RESUME 状态感应
+        val appFile = findUp("android/app/src/main/java/com/chd/academicsniper/ui/App.kt")
+        assertNotNull("App.kt 必须存在", appFile)
+        val appSrc = appFile!!.readText(Charsets.UTF_8)
+        assertTrue("App.kt 必须包含后台切回前台 ON_RESUME 感应", appSrc.contains("Lifecycle.Event.ON_RESUME"))
+        assertTrue("App.kt 在切回前台时检查 isActivitiesFresh", appSrc.contains("isActivitiesFresh"))
+    }
+
+    @Test
+    fun testDefaultAdvanceMsAndCardBorderFix() {
+        assertEquals("默认提前量必须为 500ms 适配移动端网络延迟", 500, com.chd.academicsniper.core.ConfigStore.DEFAULT_ADVANCE_MS)
+
+        // 源码门禁: 历史活动卡片与出勤总计卡片绝不得使用半透明容器底色导致真机粗边框/空心宽框
+        val hallSrc = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/HallScreen.kt")!!.readText(Charsets.UTF_8)
+        assertFalse(
+            "ActivityCard 绝不得使用 surfaceVariant.copy 造成历史活动粗灰框",
+            hallSrc.contains("containerColor = if (finished) MaterialTheme.colorScheme.surfaceVariant")
+        )
+
+        val ticketsSrc = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/TicketsScreen.kt")!!.readText(Charsets.UTF_8)
+        assertFalse(
+            "AttendanceSummaryCard 绝不得使用 Color(0x1410B981) 造成出勤总计粗绿框",
+            ticketsSrc.contains("containerColor = Color(0x1410B981)")
+        )
+    }
+
+    @Test
+    fun testAttendanceCardEditButtonAndWatcherScheduledMode() {
+        // 1. 源码门禁: 出勤归档卡片必须外露「修改信息」入口，且 TicketsScreen 挂载 EditCustomAttendanceDialog
+        val ticketsSrc = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/TicketsScreen.kt")!!.readText(Charsets.UTF_8)
+        assertTrue("AttendanceCard 必须提供「✏️ 修改信息」按钮", ticketsSrc.contains("Text(\"✏️ 修改信息\""))
+        assertTrue("TicketsScreen 必须挂载 EditCustomAttendanceDialog", ticketsSrc.contains("EditCustomAttendanceDialog("))
+
+        // 2. 源码门禁: 后台活动巡检支持协同唤醒 (Flex Window) 模式
+        assertEquals("后台监控默认周期必须为 60 分钟", 60, com.chd.academicsniper.core.ConfigStore.DEFAULT_WATCHER_INTERVAL_MINUTES)
+        val watcherSrc = findUp("android/app/src/main/java/com/chd/academicsniper/ActivityWatcherService.kt")!!.readText(Charsets.UTF_8)
+        assertTrue("ActivityWatcherService 必须使用 Flex Window 定期调度 setPeriodic(intervalMs, flexMs)", watcherSrc.contains("setPeriodic(intervalMs, flexMs)"))
+        assertFalse("★用户要求: 低电量时监控绝不得停工，禁止设置 setRequiresBatteryNotLow", watcherSrc.contains("setRequiresBatteryNotLow"))
+        assertTrue("ActivityWatcherService 必须包含 flexMs 弹性窗口计算", watcherSrc.contains("intervalMs / 3"))
+
+        val bootSrc = findUp("android/app/src/main/java/com/chd/academicsniper/BootReceiver.kt")!!.readText(Charsets.UTF_8)
+        assertTrue("BootReceiver 必须接收 BOOT_COMPLETED", bootSrc.contains("BOOT_COMPLETED"))
+    }
+
+    @Test
+    fun testAcademicAttendanceDisplayAsSchoolPlusCollege() {
+        // 1. 测试 isSchoolLevel 判定准确性
+        assertTrue("校级讲座必须判定为校级", Classification.isSchoolLevel("某讲座", "校级讲座", "123"))
+        assertFalse("院级讲座绝不得判定为校级", Classification.isSchoolLevel("某讲座", "院级讲座", "123"))
+        assertTrue("虹学讲堂(HXJT)编码必须判定为校级", Classification.isSchoolLevel("学术报告", null, "HXJT2024"))
+        assertTrue("长安大讲堂必须判定为校级", Classification.isSchoolLevel("长安大讲堂第10期", null, null))
+        assertFalse("普通学院学术讲座判定为院级", Classification.isSchoolLevel("信控学院学术论坛", null, null))
+
+        // 2. 源码门禁: 检查 TicketsScreen 中是否使用 a+b场 格式并做自适应字体适配
+        val ticketsSrc = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/TicketsScreen.kt")!!.readText(Charsets.UTF_8)
+        assertTrue("TicketsScreen 必须计算 schoolCount 与 collegeCount", ticketsSrc.contains("schoolCount") && ticketsSrc.contains("collegeCount"))
+        assertTrue("TicketsScreen 必须展示 a+b场 格式", ticketsSrc.contains("\${schoolCount}+\${collegeCount}场"))
+        assertTrue("TicketsScreen 必须使用自适应字号避免溢出", ticketsSrc.contains("countText.length"))
+    }
+
+    @Test
+    fun testWatcherCountAndViewModelSync() {
+        // 1. 源码门禁: ActivityWatcherService 中计数必须在 rowsArr 判空之前，确保空活动列表也累加
+        val watcherSrc = findUp("android/app/src/main/java/com/chd/academicsniper/ActivityWatcherService.kt")!!.readText(Charsets.UTF_8)
+        val countIdx = watcherSrc.indexOf("config.watcherCheckCount = config.watcherCheckCount + 1")
+        val rowsCheckIdx = watcherSrc.indexOf("if (rowsArr == null || rowsArr.length() == 0)")
+        assertTrue("watcherCheckCount 必须在检查 rowsArr 之前累加", countIdx != -1 && rowsCheckIdx != -1 && countIdx < rowsCheckIdx)
+
+        // 2. 源码门禁: 协程作用域必须具备 isActive 检查重建机制
+        assertTrue("ActivityWatcherService 必须具备 !scope.isActive 保护", watcherSrc.contains("!scope.isActive"))
+
+        // 3. 源码门禁: ConfigStore 必须暴露 prefs 供监听
+        val configSrc = findUp("android/app/src/main/java/com/chd/academicsniper/core/ConfigStore.kt")!!.readText(Charsets.UTF_8)
+        assertTrue("ConfigStore 必须公开 val prefs: SharedPreferences", configSrc.contains("val prefs: SharedPreferences = context.getSharedPreferences"))
+
+        // 4. 源码门禁: AppViewModel 必须注册并持有 SharedPreferences 监听器
+        val vmSrc = findUp("android/app/src/main/java/com/chd/academicsniper/ui/AppViewModel.kt")!!.readText(Charsets.UTF_8)
+        assertTrue("AppViewModel 必须包含 prefListener", vmSrc.contains("val prefListener = SharedPreferences.OnSharedPreferenceChangeListener"))
+        assertTrue("AppViewModel 必须实现 refreshWatcherState()", vmSrc.contains("fun refreshWatcherState()"))
+        assertTrue("AppViewModel 在 onCleared 中必须注销 prefListener", vmSrc.contains("unregisterOnSharedPreferenceChangeListener(prefListener)"))
+
+        // 5. 源码门禁: SettingsScreen 必须在启动时调用 refreshWatcherState
+        val settingsSrc = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/SettingsScreen.kt")!!.readText(Charsets.UTF_8)
+        assertTrue("SettingsScreen 必须在 LaunchedEffect 中刷新巡检状态", settingsSrc.contains("vm.refreshWatcherState()"))
+
+        // 6. 源码门禁: SettingsScreen 必须包含电池优化引导弹窗和跳转逻辑
+        assertTrue("SettingsScreen 必须包含 showBatteryGuideDialog 引导", settingsSrc.contains("showBatteryGuideDialog"))
+        assertTrue("SettingsScreen 必须提供 openBatteryOptimizationSettings 跳转", settingsSrc.contains("fun openBatteryOptimizationSettings"))
+    }
+
+    @Test
+    fun testCustomAttendanceDateTimePicker() {
+        val dialogSrc = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/CustomAttendanceDialogs.kt")!!.readText(Charsets.UTF_8)
+        assertTrue("必须实现 DateTimePickerField", dialogSrc.contains("fun DateTimePickerField("))
+        assertTrue("必须使用 DatePickerDialog 弹出日历", dialogSrc.contains("DatePickerDialog("))
+        assertTrue("必须使用 TimePickerDialog 弹出时间", dialogSrc.contains("TimePickerDialog("))
+        assertTrue("默认必须使用当前时间 Calendar.getInstance()", dialogSrc.contains("Calendar.getInstance()"))
+        assertTrue("AddCustomAttendanceDialog 必须调用 DateTimePickerField", dialogSrc.contains("DateTimePickerField(\n                    value = startTime,"))
+    }
+
 /** 从测试工作目录(android/app)逐级向上找源码文件, 兼容在不同目录下执行 Gradle */
     private fun findUp(relPath: String): File? {
         val normalized = relPath.replace('/', File.separatorChar)

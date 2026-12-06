@@ -95,4 +95,28 @@ object TimeUtil {
             else -> String.format(Locale.CHINA, "%.1f 秒", remainingMs / 1000.0)
         }
     }
+
+    /**
+     * 高精度倒计时格式化: 严格对齐电脑端 web/index.html 的 HH:mm:ss.SSS 格式。
+     * 例如 "01:23:45.678"、"00:00:12.345"；已到期或负数显示 "00:00:00.000"。
+     */
+    fun formatCountdown(remainingMs: Long): String {
+        if (remainingMs <= 0) return "00:00:00.000"
+        val totalSec = remainingMs / 1000
+        val hours = (totalSec / 3600).toString().padStart(2, '0')
+        val minutes = ((totalSec % 3600) / 60).toString().padStart(2, '0')
+        val seconds = (totalSec % 60).toString().padStart(2, '0')
+        val millis = (remainingMs % 1000).toString().padStart(3, '0')
+        return "$hours:$minutes:$seconds.$millis"
+    }
+
+    /** 当前时间 HH:mm:ss 格式，用于日志时间戳 */
+    fun formatLogTime(d: Date = Date()): String {
+        val cal = java.util.Calendar.getInstance()
+        cal.time = d
+        val hh = cal.get(java.util.Calendar.HOUR_OF_DAY).toString().padStart(2, '0')
+        val mi = cal.get(java.util.Calendar.MINUTE).toString().padStart(2, '0')
+        val ss = cal.get(java.util.Calendar.SECOND).toString().padStart(2, '0')
+        return "$hh:$mi:$ss"
+    }
 }

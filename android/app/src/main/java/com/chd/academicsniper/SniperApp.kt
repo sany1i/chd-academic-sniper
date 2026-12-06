@@ -22,5 +22,10 @@ class SniperApp : Application() {
         container = AppContainer(this)
         // 冷启动先用本地档案缓存把界面填上, 随后由网络校验刷新
         container.auth.loadCachedProfile()
+
+        // 若用户开启了后台静默巡检，恢复服务运行
+        if (container.config.activityWatcherEnabled) {
+            ActivityWatcherService.start(this)
+        }
     }
 }

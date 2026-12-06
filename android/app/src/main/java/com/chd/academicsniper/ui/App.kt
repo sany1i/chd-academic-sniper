@@ -2,6 +2,7 @@ package com.chd.academicsniper.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +14,9 @@ import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -36,6 +39,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chd.academicsniper.ui.adaptive.LocalWidthSizeClass
 import com.chd.academicsniper.ui.adaptive.ProvideAdaptiveScaffolding
@@ -49,6 +55,7 @@ import com.chd.academicsniper.ui.screens.SettingsScreen
 import com.chd.academicsniper.ui.screens.SniperScreen
 import com.chd.academicsniper.ui.screens.TicketsScreen
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * 五个导航目的地。
@@ -76,15 +83,31 @@ fun SniperRoot(vm: AppViewModel = viewModel()) {
         val widthClass = LocalWidthSizeClass.current
         val snackbarHostState = remember { SnackbarHostState() }
 
-        // 启动时拉活动与校准时钟(校准失败也不阻塞界面)
+        // 启动时并发拉取活动与校准时钟(时钟校准在后台异步运行，绝不阻塞活动列表呈现)
         LaunchedEffect(Unit) {
             // 从微信"分享"进来的活动链接 → 自动提取 Token 并绑定
             com.chd.academicsniper.MainActivity.pendingSharedToken?.let { jwt ->
                 com.chd.academicsniper.MainActivity.consumeSharedToken()
                 vm.importTokenFromText(jwt)
             }
-            vm.syncTime()
+            launch { vm.syncTime() }
             vm.loadActivities()
+        }
+
+        // 手机端后台恢复感知：当应用在后台停留较久切回前台时，若活动缓存已过期，自动轻量刷新第一页
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    if (!vm.isActivitiesFresh()) {
+                        vm.loadActivities()
+                    }
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
         }
 
         // 校园登录成功后: 校验 Token 并强制刷新活动列表
@@ -104,17 +127,22 @@ fun SniperRoot(vm: AppViewModel = viewModel()) {
 
         // 一次性提示
         LaunchedEffect(vm.toast) {
-            vm.toast?.let {
-                snackbarHostState.showSnackbar(it)
+            vm.toast?.let { msg ->
+                if (current == Destination.Sniper) {
+                    // 在抢票控制台：将提示作为 INFO 直接追加到冲刺流水日志中，避免底部黑色弹窗遮挡冲刺流
+                    vm.appendEngineLog("ℹ️ $msg", LogLevel.INFO)
+                } else {
+                    snackbarHostState.showSnackbar(msg)
+                }
                 vm.toast = null
             }
         }
 
-        // 抢票控制台可见时高频刷新倒计时; 其它页签无需空转
+        // 抢票控制台可见时高频刷新倒计时(毫秒跳动约 16fps); 其它页签无需空转
         LaunchedEffect(current) {
             while (current == Destination.Sniper) {
                 vm.tick()
-                delay(300)
+                delay(60)
             }
         }
 
@@ -129,17 +157,26 @@ fun SniperRoot(vm: AppViewModel = viewModel()) {
         when (widthClass) {
             // 窄屏: 底部导航
             WidthSizeClass.Compact -> Scaffold(
-                snackbarHost = { SnackbarHost(snackbarHostState) },
+                snackbarHost = { if (current != Destination.Sniper) SnackbarHost(snackbarHostState) },
                 bottomBar = {
-                    NavigationBar {
-                        Destination.entries.forEach { dest ->
-                            NavigationBarItem(
-                                selected = current == dest,
-                                onClick = { current = dest },
-                                icon = { Icon(dest.icon, contentDescription = dest.label) },
-                                label = { Text(dest.compactLabel) },
-                                alwaysShowLabel = true
-                            )
+                    Column {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            thickness = 1.dp
+                        )
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 2.dp
+                        ) {
+                            Destination.entries.forEach { dest ->
+                                NavigationBarItem(
+                                    selected = current == dest,
+                                    onClick = { current = dest },
+                                    icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                    label = { Text(dest.compactLabel) },
+                                    alwaysShowLabel = true
+                                )
+                            }
                         }
                     }
                 }

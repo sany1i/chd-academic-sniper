@@ -155,198 +155,188 @@ class SniperEngine(
 
         // 起飞前强制校准时钟并立即冻结, 避免运行期间被重新写入而平移开火时刻
         timeSync.lock("活动「${activity.name}」抢票任务运行中")
-        var syncNote: String? = null
         try {
-            // 采样 8 次: Date 头只有秒精度, 单次采样的相位误差有 ±289ms 抖动,
-            // 多样本均值实测能把组间标准差压到 ~18ms —— 直接决定开火时刻的准确度。
-            // 只在起飞前做一次, 8 个最轻量的列表请求(每次 1 条), 代价可忽略。
-            val ts = timeSync.sync(8)
-            syncNote = if (ts.synced) {
-                "时钟已校准: 服务器-本机偏差 ${if (ts.clockOffset >= 0) "+" else ""}${ts.clockOffset}ms (RTT ${ts.rtt}ms)"
-            } else {
-                "时钟校准失败, 退回本机系统时间倒计时（建议先点「测试连接」确认网络与时钟偏移）"
+            var syncNote: String? = null
+            try {
+                // 采样 8 次: Date 头只有秒精度, 单次采样的相位误差有 ±289ms 抖动,
+                // 多样本均值实测能把组间标准差压到 ~18ms —— 直接决定开火时刻的准确度。
+                // 只在起飞前做一次, 8 个最轻量的列表请求(每次 1 条), 代价可忽略。
+                val ts = timeSync.sync(8)
+                syncNote = if (ts.synced) {
+                    "时钟已校准: 服务器-本机偏差 ${if (ts.clockOffset >= 0) "+" else ""}${ts.clockOffset}ms (RTT ${ts.rtt}ms)"
+                } else {
+                    "时钟校准失败, 退回本机系统时间倒计时（建议先点「测试连接」确认网络与时钟偏移）"
+                }
+            } catch (e: Exception) {
+                syncNote = "时钟校准异常(${e.message}), 退回本机系统时间倒计时"
             }
-        } catch (e: Exception) {
-            syncNote = "时钟校准异常(${e.message}), 退回本机系统时间倒计时"
-        }
 
-        isRunning = true
-        emit(
-            SniperEvent(
-                type = "start",
-                activityId = activity.id,
-                activityName = activity.name,
-                remainingMs = timeSync.getRemainingMs(fireMs),
-                maxRetries = maxRetries,
-                message = syncNote
-            )
-        )
-
-        // ---- 1. 倒计时等待阶段 ----
-        while (isRunning) {
-            val remaining = timeSync.getRemainingMs(fireMs)
+            isRunning = true
             emit(
                 SniperEvent(
-                    type = "countdown",
+                    type = "start",
                     activityId = activity.id,
                     activityName = activity.name,
-                    remainingMs = remaining
+                    remainingMs = timeSync.getRemainingMs(fireMs),
+                    maxRetries = maxRetries,
+                    message = syncNote
                 )
             )
-            if (remaining <= 0) break
 
-            when {
-                // 远处慢速轮询: 每秒醒一次即可, 避免长时间空耗电量
-                remaining > 5000 -> {
-                    val sleep = minOf(remaining - 4500, 1000L).coerceAtLeast(1L)
-                    kotlinx.coroutines.delay(sleep)
-                }
-                // 最后 5 秒高频刷新
-                remaining > 300 -> kotlinx.coroutines.delay(100)
-                // 最后 300ms: 自旋等待(Spin-lock), 不受调度器定时精度影响
-                else -> {
-                    while (isRunning && timeSync.getRemainingMs(fireMs) > 0) {
-                        // busy wait —— 与桌面版一致, 用 CPU 换毫秒级准时
+            // ---- 1. 倒计时等待阶段 ----
+            while (isRunning) {
+                val remaining = timeSync.getRemainingMs(fireMs)
+                emit(
+                    SniperEvent(
+                        type = "countdown",
+                        activityId = activity.id,
+                        activityName = activity.name,
+                        remainingMs = remaining
+                    )
+                )
+                if (remaining <= 0) break
+
+                when {
+                    // 远处慢速轮询: 每秒醒一次即可, 避免长时间空耗电量
+                    remaining > 5000 -> {
+                        val sleep = minOf(remaining - 4500, 1000L).coerceAtLeast(1L)
+                        kotlinx.coroutines.delay(sleep)
                     }
+                    // 最后 5 秒高频刷新
+                    remaining > 300 -> kotlinx.coroutines.delay(100)
+                    // 最后 300ms: 自旋等待(Spin-lock), 不受调度器定时精度影响
+                    else -> {
+                        while (isRunning && timeSync.getRemainingMs(fireMs) > 0) {
+                            // busy wait —— 与桌面版一致, 用 CPU 换毫秒级准时
+                        }
+                        break
+                    }
+                }
+            }
+
+            if (!isRunning) {
+                emit(SniperEvent(type = "stopped", activityId = activity.id, activityName = activity.name, message = "用户取消"))
+                return SniperResult(false, "用户取消", windowClosed = false)
+            }
+
+            emit(SniperEvent(type = "firing", activityId = activity.id, activityName = activity.name))
+
+            // ---- 2. 并发冲刺与快速重试阶段 ----
+            var attempt = 0
+            var isSuccess = false
+            var finalMessage = ""
+            var terminalFailure = false
+            var windowClosed = false
+
+            while (isRunning && attempt < maxRetries && !isSuccess && !terminalFailure) {
+                // 抢票窗口合规校验(第二道闸门): 每一轮冲刺前检查截止时刻
+                if (isTicketWindowClosed()) {
+                    windowClosed = true
                     break
                 }
-            }
-        }
+                attempt++
 
-        if (!isRunning) {
-            // 提前退出同样要解冻时钟, 否则后续任务与手动「测试连接」将永远无法重新校准
-            timeSync.unlock()
-            emit(SniperEvent(type = "stopped", activityId = activity.id, activityName = activity.name, message = "用户取消"))
-            return SniperResult(false, "用户取消", windowClosed = false)
-        }
-
-        emit(SniperEvent(type = "firing", activityId = activity.id, activityName = activity.name))
-
-        // ---- 2. 并发冲刺与快速重试阶段 ----
-        var attempt = 0
-        var isSuccess = false
-        var finalMessage = ""
-        var terminalFailure = false
-        var windowClosed = false
-
-        while (isRunning && attempt < maxRetries && !isSuccess && !terminalFailure) {
-            // 抢票窗口合规校验(第二道闸门): 每一轮冲刺前检查截止时刻
-            if (isTicketWindowClosed()) {
-                windowClosed = true
-                break
-            }
-            attempt++
-
-            val results = coroutineScope {
-                (0 until concurrency).map { idx ->
-                    async(Dispatchers.IO) {
-                        try {
-                            val res = api.submitRegistration(
-                                academicId = activity.id,
-                                userId = profile.id,
-                                userName = profile.name,
-                                userCollege = profile.college.orEmpty(),
-                                userGrade = profile.grade.orEmpty(),
-                                registrationTime = TimeUtil.formatClientTime()
-                            )
-                            // 业务码优先; 缺失或非数字时退回 HTTP 状态码(与桌面版一致)
-                            SubmitOutcome(
-                                ok = true,
-                                status = res.status,
-                                code = res.code() ?: res.status,
-                                msg = res.msg(),
-                                workerId = idx + 1
-                            )
-                        } catch (e: Exception) {
-                            SubmitOutcome(
-                                ok = false,
-                                status = 0,
-                                code = 0,
-                                msg = e.message,
-                                workerId = idx + 1
-                            )
+                val results = coroutineScope {
+                    (1..concurrency).map { workerId ->
+                        async(Dispatchers.IO) {
+                            val submitStart = System.currentTimeMillis()
+                            val outcome = try {
+                                val res = api.submitRegistration(
+                                    academicId = activity.id,
+                                    userId = profile.id,
+                                    userName = profile.name,
+                                    userCollege = profile.college.orEmpty(),
+                                    userGrade = profile.grade.orEmpty(),
+                                    registrationTime = TimeUtil.formatClientTime(
+                                        java.util.Date(timeSync.getNow())
+                                    )
+                                )
+                                SubmitOutcome(
+                                    ok = true,
+                                    status = res.status,
+                                    code = res.code() ?: res.status,
+                                    msg = res.msg(),
+                                    workerId = workerId
+                                )
+                            } catch (e: Exception) {
+                                SubmitOutcome(
+                                    ok = false,
+                                    status = 0,
+                                    code = 0,
+                                    msg = e.message ?: "请求失败",
+                                    workerId = workerId
+                                )
+                            }
+                            outcome
                         }
-                    }
-                }.map { it.await() }
-            }
+                    }.map { it.await() }
+                }
 
-            for (res in results) {
-                val timeNow = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.CHINA)
-                    .format(java.util.Date())
+                val timeNow = TimeUtil.formatClientTime(java.util.Date(timeSync.getNow()))
 
-                if (!res.ok) {
+                for (res in results) {
+                    val code = res.code
+                    val msg = res.msg.orEmpty()
+
                     emit(
                         SniperEvent(
                             type = "log", activityId = activity.id, activityName = activity.name,
                             attempt = attempt, maxRetries = maxRetries, workerId = res.workerId,
-                            msg = "网络异常: ${res.msg}", timeNow = timeNow
+                            code = code, msg = msg, timeNow = timeNow
                         )
                     )
-                    continue
+
+                    when (classifyResult(code, msg)) {
+                        Verdict.Success -> {
+                            isSuccess = true
+                            finalMessage = msg.ifEmpty { "报名成功" }
+                        }
+                        Verdict.Final -> {
+                            terminalFailure = true
+                            if (finalMessage.isEmpty()) finalMessage = msg.ifEmpty { "业务失败 (code $code)" }
+                        }
+                        Verdict.Retry -> Unit // 继续下一轮
+                    }
+                    if (isSuccess) break
                 }
 
-                // 业务码优先: 缺失或非数字时退回 HTTP 状态码(与桌面版一致)
-                val code = res.code
-                val msg = res.msg.orEmpty()
+                if (isSuccess) break
+                if (terminalFailure) break
 
+                if (attempt < maxRetries && isRunning) {
+                    kotlinx.coroutines.delay(intervalMs)
+                }
+            }
+
+            return if (isSuccess) {
                 emit(
                     SniperEvent(
-                        type = "log", activityId = activity.id, activityName = activity.name,
-                        attempt = attempt, maxRetries = maxRetries, workerId = res.workerId,
-                        code = code, msg = msg, timeNow = timeNow
+                        type = "finish", activityId = activity.id, activityName = activity.name,
+                        success = true, message = finalMessage
                     )
                 )
-
-                when (classifyResult(code, msg)) {
-                    Verdict.Success -> {
-                        isSuccess = true
-                        finalMessage = msg.ifEmpty { "报名成功" }
-                    }
-                    Verdict.Final -> {
-                        terminalFailure = true
-                        if (finalMessage.isEmpty()) finalMessage = msg.ifEmpty { "业务失败 (code $code)" }
-                    }
-                    Verdict.Retry -> Unit // 继续下一轮
+                runCatching {
+                    notifier?.notifySnipeSuccess(activity.name, activity.ticketStart.orEmpty(), finalMessage)
                 }
-                if (isSuccess) break
-            }
-
-            if (isSuccess) break
-            if (terminalFailure) break
-
-            if (attempt < maxRetries && isRunning) {
-                kotlinx.coroutines.delay(intervalMs)
-            }
-        }
-
-        isRunning = false
-        timeSync.unlock()
-
-        return if (isSuccess) {
-            emit(
-                SniperEvent(
-                    type = "finish", activityId = activity.id, activityName = activity.name,
-                    success = true, message = finalMessage
+                SniperResult(true, finalMessage, windowClosed = false)
+            } else {
+                val msg = when {
+                    windowClosed && finalMessage.isEmpty() ->
+                        "抢票窗口已于 ${activity.ticketEnd.orEmpty()} 截止，已自动停止冲刺"
+                    finalMessage.isNotEmpty() -> finalMessage
+                    else -> "已达最大重试次数"
+                }
+                emit(
+                    SniperEvent(
+                        type = "finish", activityId = activity.id, activityName = activity.name,
+                        success = false, message = msg, windowClosed = windowClosed
+                    )
                 )
-            )
-            runCatching {
-                notifier?.notifySnipeSuccess(activity.name, activity.ticketStart.orEmpty(), finalMessage)
+                SniperResult(false, msg, windowClosed = windowClosed)
             }
-            SniperResult(true, finalMessage, windowClosed = false)
-        } else {
-            val msg = when {
-                windowClosed && finalMessage.isEmpty() ->
-                    "抢票窗口已于 ${activity.ticketEnd.orEmpty()} 截止，已自动停止冲刺"
-                finalMessage.isNotEmpty() -> finalMessage
-                else -> "已达最大重试次数"
-            }
-            emit(
-                SniperEvent(
-                    type = "finish", activityId = activity.id, activityName = activity.name,
-                    success = false, message = msg, windowClosed = windowClosed
-                )
-            )
-            SniperResult(false, msg, windowClosed = windowClosed)
+        } finally {
+            isRunning = false
+            timeSync.unlock()
         }
     }
 

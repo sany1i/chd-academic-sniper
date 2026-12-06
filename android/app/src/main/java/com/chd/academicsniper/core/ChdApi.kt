@@ -58,6 +58,8 @@ interface ActivityApi {
     suspend fun queryMyRegistrations(): ApiResponse
     suspend fun queryRegistrationDetail(registrationId: String): JSONObject?
     suspend fun refundRegistration(registrationId: String): ApiResponse
+    suspend fun queryPersonalRecords(): ApiResponse
+    suspend fun checkInTicket(md5id: String, academicId: String? = null): ApiResponse
 }
 
 /**
@@ -287,6 +289,28 @@ class ChdApi(private val config: ConfigStore) : ActivityApi {
     /** 退票 */
     override suspend fun refundRegistration(registrationId: String): ApiResponse =
         request("/project/academicregistration/refundupdate", form = mapOf("id" to registrationId))
+
+    /** 学分出勤归档库查询 */
+    override suspend fun queryPersonalRecords(): ApiResponse =
+        request("/Statisticscontroller/QueryPersonalRecords", form = mapOf("token" to token))
+
+    /**
+     * 现场检票打卡核销。
+     * @param md5id 现场扫描或输入的签到 MD5 码
+     * @param academicId 可选活动 ID；若提供则调用 checkingupdate，若无则调用 checkingUpdateIndex
+     */
+    override suspend fun checkInTicket(md5id: String, academicId: String?): ApiResponse =
+        if (!academicId.isNullOrBlank()) {
+            request(
+                "/project/academicregistration/checkingupdate",
+                form = mapOf("md5id" to md5id, "academicId" to academicId, "token" to token)
+            )
+        } else {
+            request(
+                "/project/academicregistration/checkingUpdateIndex",
+                form = mapOf("md5id" to md5id, "token" to token)
+            )
+        }
 
     /** 解析 HTTP Date 头(RFC 1123) */
     private fun parseHttpDate(raw: String): Long? = try {

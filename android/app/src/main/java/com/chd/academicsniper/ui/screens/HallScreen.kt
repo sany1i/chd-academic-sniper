@@ -1,6 +1,8 @@
 package com.chd.academicsniper.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,29 +20,36 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +60,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,6 +86,7 @@ import com.chd.academicsniper.ui.AppViewModel
 import com.chd.academicsniper.ui.adaptive.LocalWidthSizeClass
 import com.chd.academicsniper.ui.adaptive.WidthSizeClass
 import com.chd.academicsniper.ui.adaptive.gridColumnsFor
+import com.chd.academicsniper.ui.components.Badge
 import com.chd.academicsniper.ui.components.CreditBadge
 import com.chd.academicsniper.ui.components.EmptyHint
 import com.chd.academicsniper.ui.components.FilterChipGroup
@@ -94,22 +107,17 @@ private val CATEGORY_FILTERS = listOf(
 fun HallScreen(vm: AppViewModel) {
     val widthClass = LocalWidthSizeClass.current
     var filtersExpanded by rememberSaveable {
-        // 宽屏有空间, 默认展开筛选; 手机窄屏默认收起, 把首屏留给活动列表
         mutableStateOf(widthClass != WidthSizeClass.Compact)
     }
     var detailOf by remember { mutableStateOf<Activity?>(null) }
-    /** 活动列表的滚动状态: 展开筛选面板后要把内容滚回顶部(见下面的折叠按钮) */
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
-    // 搜索 / 切筛选 / 翻页 之后一律把列表滚回顶部。
-    // 否则新结果是从"上次看到的位置"开始显示的 —— 搜索时最明显: 打完关键词列表还停在
-    // 半中间, 看起来像"没搜到"或"内容没变"。用 scrollToItem 瞬移而不是动画,
-    // 免得边打字边滚动晃眼。
+
     LaunchedEffect(
         vm.keyword, vm.categoryFilter, vm.campusFilter, vm.creditFilter,
         vm.periodFilter, vm.statusFilter, vm.page
     ) {
-        runCatching { gridState.scrollToItem(0) }   // 加载中列表尚未挂载, 忽略
+        runCatching { gridState.scrollToItem(0) }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -118,32 +126,68 @@ fun HallScreen(vm: AppViewModel) {
             LoginBanner(onLogin = { vm.startCampusLogin() }, onPaste = { vm.toast = "可到【参数设置】粘贴微信链接" })
         }
 
-        // ---------------- 搜索 + 刷新(合并成一行) ----------------
-        //
-        // 三个挤一行是刻意的: 搜索框吃掉剩余宽度, 右边两个动作收成图标按钮 ——
-        // 带文字的"获取所有活动"是 6 个字, 会把搜索框压到只剩一半, 反而更难用。
-        // 两个动作的代价差别很大, 图标要能分辨(长按/读屏有完整说明):
-        //    更新      = 只拉第一页(与校方活动界面一致, 轻量快速)
-        //    获取全部  = 全量逐页拉取(较慢, 但本地分页/搜索才能覆盖全校)
+        // ---------------- 搜索 + 刷新(高质感一体化胶囊行) ----------------
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedTextField(
                 value = vm.keyword,
                 onValueChange = { vm.keyword = it; vm.page = 1 },
                 singleLine = true,
-                placeholder = { Text("搜索讲座/主题/专家/编号/电话", fontSize = 12.sp) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                modifier = Modifier.weight(1f)
+                placeholder = { Text("搜索讲座、专家或主题…", fontSize = 13.sp) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                trailingIcon = {
+                    if (vm.keyword.isNotEmpty()) {
+                        IconButton(onClick = { vm.keyword = ""; vm.page = 1 }) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "清除搜索",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(24.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    focusedBorderColor = MaterialTheme.colorScheme.primary
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(50.dp)
             )
-            IconButton(onClick = { vm.refreshFirstPage() }, enabled = !vm.syncing) {
-                Icon(Icons.Filled.Refresh, contentDescription = "更新：只拉第一页")
+            FilledTonalIconButton(
+                onClick = { vm.refreshFirstPage() },
+                enabled = !vm.syncing,
+                modifier = Modifier.size(42.dp),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                )
+            ) {
+                Icon(Icons.Filled.Refresh, contentDescription = "更新首页", modifier = Modifier.size(20.dp))
             }
-            IconButton(onClick = { vm.fetchAllActivities() }, enabled = !vm.syncing) {
-                Icon(Icons.Filled.Download, contentDescription = "获取所有活动：全量逐页拉取")
+            FilledTonalIconButton(
+                onClick = { vm.fetchAllActivities() },
+                enabled = !vm.syncing,
+                modifier = Modifier.size(42.dp),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                )
+            ) {
+                Icon(Icons.Filled.Download, contentDescription = "全量拉取", modifier = Modifier.size(20.dp))
             }
         }
 
@@ -154,37 +198,66 @@ fun HallScreen(vm: AppViewModel) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = {
-                filtersExpanded = !filtersExpanded
-                // 筛选面板是插进列表顶部的一项: 展开时若停在下方, 面板出现在"视口上方",
-                // 用户会以为按钮没反应 —— 所以顺手把列表滚回顶部。
-                // 加载中列表尚未挂载, animateScrollToItem 会抛异常, 忽略即可。
-                scope.launch { runCatching { gridState.animateScrollToItem(0) } }
-            }) {
+            OutlinedButton(
+                onClick = {
+                    filtersExpanded = !filtersExpanded
+                    scope.launch { runCatching { gridState.animateScrollToItem(0) } }
+                },
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, if (filtersExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = if (filtersExpanded) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface
+                ),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            ) {
                 Icon(
-                    if (filtersExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    contentDescription = null
+                    imageVector = Icons.Filled.Tune,
+                    contentDescription = null,
+                    tint = if (filtersExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (filtersExpanded) "收起筛选" else "分类与筛选",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (filtersExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.width(4.dp))
-                Text("筛选与分类", fontSize = 14.sp)
+                Icon(
+                    if (filtersExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = if (filtersExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
             }
             Spacer(Modifier.weight(1f))
-            // 分子是本地缓存里实际有多少行, 分母是校方接口声明的总数 —— 来源不同, 偶尔会差 1~2
-            // (同步期间列表被改动会错位)。没有筛选却对不上时, 直接写成"本地/校方声明",
-            // 免得看起来像是被筛掉了一场。
-            Text(
-                text = if (vm.filtered.size == vm.activities.size && vm.activities.size != vm.totalCount)
-                    "本地 ${vm.activities.size} / 校方声明 ${vm.totalCount} 场"
-                else "筛选后 ${vm.filtered.size} 场 / 全校 ${vm.totalCount} 场",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = if (vm.filtered.size == vm.activities.size && vm.activities.size != vm.totalCount)
+                        "本地 ${vm.activities.size} · 校方 ${vm.totalCount}"
+                    else "展示 ${vm.filtered.size} · 全校 ${vm.totalCount}",
+                    fontSize = 11.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
-        HorizontalDivider(Modifier.padding(top = 8.dp))
+        HorizontalDivider(
+            modifier = Modifier.padding(top = 4.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        )
 
         // ---------------- 活动列表 ----------------
         //
@@ -272,65 +345,79 @@ fun HallScreen(vm: AppViewModel) {
  */
 @Composable
 private fun FilterPanel(vm: AppViewModel) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                RoundedCornerShape(12.dp)
-            )
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     ) {
-        FilterChipGroup(
-            label = "分类",
-            options = CATEGORY_FILTERS.map { it.first },
-            selected = vm.categoryFilter,
-            onSelect = { vm.categoryFilter = it; vm.page = 1 },
-            displayName = { v -> CATEGORY_FILTERS.first { it.first == v }.second }
-        )
-        FilterChipGroup(
-            label = "校区",
-            options = Classification.CAMPUS_FILTERS,
-            selected = vm.campusFilter,
-            onSelect = { vm.campusFilter = it; vm.page = 1 },
-            displayName = { v ->
-                when (v) {
-                    Classification.CAMPUS_SOUTH -> "南校区全部"
-                    Classification.CAMPUS_UNKNOWN -> "未标注/线上"
-                    Classification.CAMPUS_WEISHUI -> "北区·渭水"
-                    Classification.CAMPUS_EAST -> "南区·东院"
-                    Classification.CAMPUS_WEST -> "南区·西院"
-                    Classification.CAMPUS_NORTH -> "南区·北院(本部)"
-                    else -> v
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            FilterChipGroup(
+                label = "分类",
+                options = CATEGORY_FILTERS.map { it.first },
+                selected = vm.categoryFilter,
+                onSelect = { vm.categoryFilter = it; vm.page = 1 },
+                displayName = { v -> CATEGORY_FILTERS.first { it.first == v }.second }
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 8.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            )
+            FilterChipGroup(
+                label = "校区",
+                options = Classification.CAMPUS_FILTERS,
+                selected = vm.campusFilter,
+                onSelect = { vm.campusFilter = it; vm.page = 1 },
+                displayName = { v ->
+                    when (v) {
+                        Classification.CAMPUS_SOUTH -> "南校区全部"
+                        Classification.CAMPUS_UNKNOWN -> "未标注/线上"
+                        Classification.CAMPUS_WEISHUI -> "北区·渭水"
+                        Classification.CAMPUS_EAST -> "南区·东院"
+                        Classification.CAMPUS_WEST -> "南区·西院"
+                        Classification.CAMPUS_NORTH -> "南区·北院(本部)"
+                        else -> v
+                    }
                 }
-            }
-        )
-        FilterChipGroup(
-            label = "状态",
-            options = Classification.STATUS_FILTERS,
-            selected = vm.statusFilter,
-            onSelect = { vm.statusFilter = it; vm.page = 1 }
-        )
-        FilterChipGroup(
-            label = "认定学分",
-            options = listOf("全部", CreditKey.Academic.key, CreditKey.Practice.key),
-            selected = vm.creditFilter,
-            onSelect = { vm.creditFilter = it; vm.page = 1 },
-            displayName = { v ->
-                when (v) {
-                    CreditKey.Academic.key -> "${CreditKey.Academic.icon} ${CreditKey.Academic.label}"
-                    CreditKey.Practice.key -> "${CreditKey.Practice.icon} ${CreditKey.Practice.label}"
-                    else -> v
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 8.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            )
+            FilterChipGroup(
+                label = "状态",
+                options = Classification.STATUS_FILTERS,
+                selected = vm.statusFilter,
+                onSelect = { vm.statusFilter = it; vm.page = 1 }
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 8.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            )
+            FilterChipGroup(
+                label = "认定学分",
+                options = listOf("全部", CreditKey.Academic.key, CreditKey.Practice.key),
+                selected = vm.creditFilter,
+                onSelect = { vm.creditFilter = it; vm.page = 1 },
+                displayName = { v ->
+                    when (v) {
+                        CreditKey.Academic.key -> "${CreditKey.Academic.icon} ${CreditKey.Academic.label}"
+                        CreditKey.Practice.key -> "${CreditKey.Practice.icon} ${CreditKey.Practice.label}"
+                        else -> v
+                    }
                 }
-            }
-        )
-        FilterChipGroup(
-            label = "活动时段",
-            options = Classification.PERIOD_FILTERS,
-            selected = vm.periodFilter,
-            onSelect = { vm.periodFilter = it; vm.page = 1 }
-        )
-
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 8.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            )
+            FilterChipGroup(
+                label = "活动时段",
+                options = Classification.PERIOD_FILTERS,
+                selected = vm.periodFilter,
+                onSelect = { vm.periodFilter = it; vm.page = 1 }
+            )
+        }
     }
 }
 
@@ -339,28 +426,49 @@ private fun LoginBanner(onLogin: () -> Unit, onPaste: () -> Unit) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(Modifier.padding(14.dp)) {
-            Text(
-                text = "还没有登录",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("🎓", fontSize = 15.sp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "尚未登录校园统一身份认证",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "用学校统一身份认证登录（学号 + 密码），登录后自动获取凭证，" +
-                    "不需要再从微信复制链接。",
+                text = "用学号与密码登录后自动同步活动凭证，畅享一键抢票与出勤归档。",
                 fontSize = 12.sp,
-                lineHeight = 18.sp,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+                lineHeight = 17.sp,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
             )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onLogin) { Text("校园登录", fontSize = 13.sp) }
-                OutlinedButton(onClick = onPaste) { Text("改用粘贴链接", fontSize = 13.sp) }
+                Button(
+                    onClick = onLogin,
+                    shape = RoundedCornerShape(20.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                ) { Text("校园登录", fontSize = 12.5.sp) }
+                OutlinedButton(
+                    onClick = onPaste,
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                ) { Text("粘贴外部链接", fontSize = 12.5.sp, fontWeight = FontWeight.Medium) }
             }
         }
     }
@@ -369,28 +477,32 @@ private fun LoginBanner(onLogin: () -> Unit, onPaste: () -> Unit) {
 @Composable
 private fun CacheStatusBar(vm: AppViewModel) {
     val savedAt = vm.cacheSavedAt
-    val text = when {
+    val (icon, text, isWarn) = when {
         vm.syncing -> {
             val pg = vm.syncProgress
             val detail = if (pg != null && pg.page > 0) {
-                "（第 ${pg.page}${pg.pages?.let { "/$it" } ?: ""} 页，已获取 ${pg.rows} 场）"
+                "（第 ${pg.page}${pg.pages?.let { "/$it" } ?: ""} 页 · 已拉取 ${pg.rows} 场）"
             } else ""
-            "正在获取全校活动$detail…"
+            Triple("🔄", "正在同步全校活动$detail…", false)
         }
-        vm.cachePartial -> "⚠️ 仅同步了最新一页，点【获取所有活动】可拉取全校活动用于分页与搜索"
-        savedAt != null -> "全校活动已完整缓存（${relativeTime(savedAt)}更新，本地秒开，零校园请求）"
-        else -> "尚无本地缓存"
+        vm.cachePartial -> Triple("📍", "当前仅呈现首页 · 点右侧下载按钮可拉取全校活动", true)
+        savedAt != null -> Triple("✨", "全校活动已就绪 · ${relativeTime(savedAt)}更新", false)
+        else -> Triple("ℹ️", "点击右上角按钮拉取全校活动", false)
     }
-    Text(
-        text = text,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        color = if (vm.cachePartial && !vm.syncing) MaterialTheme.colorScheme.tertiary
-        else MaterialTheme.colorScheme.onSurfaceVariant,
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-    )
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(icon, fontSize = 11.sp)
+        Text(
+            text = text,
+            fontSize = 11.5.sp,
+            color = if (isWarn) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+        )
+    }
 }
 
 private fun relativeTime(ms: Long): String {
@@ -406,36 +518,67 @@ private fun relativeTime(ms: Long): String {
 
 @Composable
 private fun PaginationBar(vm: AppViewModel) {
-    Row(
+    Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        OutlinedButton(
-            onClick = { vm.page = (vm.page - 1).coerceAtLeast(1) },
-            enabled = vm.page > 1
-        ) { Text("上一页", fontSize = 13.sp) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            OutlinedButton(
+                onClick = { vm.page = (vm.page - 1).coerceAtLeast(1) },
+                enabled = vm.page > 1,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, if (vm.page > 1) MaterialTheme.colorScheme.outline.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+            ) { Text("上一页", fontSize = 12.5.sp) }
 
-        Text(
-            text = "第 ${vm.page} / ${vm.pageCount} 页",
-            fontSize = 13.sp,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "第 ${vm.page} / ${vm.pageCount} 页",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
 
-        OutlinedButton(
-            onClick = { vm.page = (vm.page + 1).coerceAtMost(vm.pageCount) },
-            enabled = vm.page < vm.pageCount
-        ) { Text("下一页", fontSize = 13.sp) }
+            OutlinedButton(
+                onClick = { vm.page = (vm.page + 1).coerceAtMost(vm.pageCount) },
+                enabled = vm.page < vm.pageCount,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, if (vm.page < vm.pageCount) MaterialTheme.colorScheme.outline.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+            ) { Text("下一页", fontSize = 12.5.sp) }
+        }
     }
 }
 
 /**
- * 活动卡片。
- *
- * 适配要点: 卡片内部用 Column 自然堆叠, 不设固定高度;
- * 标题允许最多 2 行并省略 —— 中文讲座名普遍较长, 单行截断会丢失关键信息。
+ * 活动卡片：精致圆角与层次结构
  */
 @Composable
 private fun ActivityCard(
@@ -449,16 +592,13 @@ private fun ActivityCard(
     onRefreshVotes: () -> Unit
 ) {
     val finished = activity.isFinished()
-    val grabEnded = activity.isGrabEnded()
-    val grabNotStarted = activity.isGrabNotStarted()
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            // 已结束的活动视觉淡化; 仅抢票截止但活动未结束的保持全对比度
-            containerColor = if (finished) MaterialTheme.colorScheme.surfaceVariant
-            else MaterialTheme.colorScheme.surface
-        )
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(Modifier.padding(14.dp)) {
             // 标题
@@ -471,7 +611,7 @@ private fun ActivityCard(
                 overflow = TextOverflow.Ellipsis
             )
 
-            // 学术主题(与讲座名不同才显示 —— 主题往往比"虹学讲堂(720讲)"这类名称更有信息量)
+            // 学术主题
             activity.theme?.takeIf { it != activity.name }?.let {
                 Text(
                     text = "🎙️ $it",
@@ -484,7 +624,7 @@ private fun ActivityCard(
                 )
             }
 
-            // 徽章行(自动换行, 窄屏不溢出)
+            // 徽章行
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -503,8 +643,8 @@ private fun ActivityCard(
                 Text(
                     text = "#$it",
                     fontSize = 11.sp,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 )
             }
 
@@ -514,59 +654,51 @@ private fun ActivityCard(
             InfoRow("主讲", activity.lecturer)
 
             Spacer(Modifier.height(8.dp))
-            HorizontalDivider()
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
             Spacer(Modifier.height(8.dp))
 
             // 底栏排版: 两行两列 —— 左列是「数据与次要入口」, 右列是「两个动作按钮」。
-            //
-            //   [状态标签 + 余票/总票]          [查余票]
-            //   [专家与活动详情]               [抢票动作]
-            //
-            // ★ 为什么必须是 Row + verticalAlignment = CenterVertically, 不能用 FlowRow:
-            //   Material3 的可点击组件(Chip / Button)渲染时会经由 Surface 套一层
-            //   MinimumInteractiveModifier(见 material3 的 InteractiveComponentSizeKt):
-            //   它在**布局**上给足 48dp 的最小触摸热区, 而看得见的外框
-            //   (芯片 32dp / 按钮 40dp)是居中放在这个热区里的。
-            //   于是芯片的布局盒是 48dp, 而徽章只有 32dp(它不可点击, 没有热区补高);
-            //   偏偏 FlowRow **只能顶部对齐**(该版本没有 itemVerticalAlignment 参数),
-            //   徽章就贴在 48dp 热区的顶部, 比芯片的外框高出约 8dp ——
-            //   这正是"余票显示和查询余票两个框对不齐"的真实原因。
-            //   换成垂直居中后, 两个可见外框必然落在同一条中线上。
-            //   (上一版按"芯片 32dp"去给徽章设 minHeight=32dp 是治错了方向 —— 对齐的不是
-            //    外框高度, 而是热区盒子的中线。)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 左槽: weight(1f) 吃掉剩余宽度并把徽章靠左放 → 右侧芯片始终贴住右边缘。
-                // 宽度不够时徽章在槽内自然折行, 既不会被裁掉, 也不会把芯片挤出去。
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     VotesBadge(activity)
                 }
                 Spacer(Modifier.width(8.dp))
-                AssistChip(
+                OutlinedButton(
                     onClick = onRefreshVotes,
-                    label = { Text("\uD83D\uDD04 查余票", fontSize = 12.sp) }
-                )
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp)
+                ) {
+                    Text("🔄 查余票", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                }
             }
 
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
 
-            // 操作行: 左 = 专家与活动详情, 右 = 抢票动作。构造与上一行完全一致。
+            // 底栏第二行: 详情入口 + 抢票操作
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    TextButton(
+                    OutlinedButton(
                         onClick = onDetail,
-                        // 默认左右各 12dp 内边距会把文字推进去, 左列左边缘就与徽章对不齐;
-                        // 去掉起始内边距, 让两者左边缘齐平。
-                        contentPadding = PaddingValues(
-                            start = 0.dp, end = 12.dp, top = 8.dp, bottom = 8.dp
-                        )
+                        shape = RoundedCornerShape(18.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp)
                     ) {
-                        Text("\uD83D\uDCD6 专家与活动详情", fontSize = 12.sp)
+                        Text("📖 详情与说明", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
                 Spacer(Modifier.width(8.dp))
@@ -583,14 +715,6 @@ private fun ActivityCard(
     }
 }
 
-/**
- * 操作按钮按活动的时间生命周期自适应 —— 与桌面版 v1.2.3 的六态逻辑对齐。
- *
- * ⚠️ 判定顺序很关键: 测试模式的放行必须在 isActFinished **之前**。
- *    踩过的坑: 原先只在 grabEnded 分支里放行, 但历史活动**同时**满足 finished,
- *    会被 finished 分支先拦下并置灰 —— 于是开关看起来完全无效。
- *    凡是"通道已关闭"的禁用态, 都要在测试模式下越过。
- */
 @Composable
 private fun ActionButton(
     activity: Activity,
@@ -600,9 +724,6 @@ private fun ActionButton(
     onUnqueue: () -> Unit,
     onInstant: () -> Unit
 ) {
-    // 判定逻辑放在 core/CardActions.of() 这个纯函数里 —— 它有单测把分支顺序钉死。
-    // 之所以要抽出来: 这里曾出过"开关开了却毫无作用"的缺陷, 根因就是分支顺序
-    // (测试模式的放行被排在了 finished 之后, 而历史活动同时满足两者)。
     val finished = activity.isFinished()
     val grabEnded = activity.isGrabEnded()
     val grabNotStarted = activity.isGrabNotStarted()
@@ -620,92 +741,294 @@ private fun ActionButton(
         allowTestQueue = allowTestQueue
     )
 
+    val buttonShape = RoundedCornerShape(18.dp)
+    val buttonPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+    val disabledButtonColors = ButtonDefaults.outlinedButtonColors(
+        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+    )
+    val disabledBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+
     when (action) {
-        CardAction.Unqueue -> Button(onClick = onUnqueue) { Text("移出挂机", fontSize = 12.sp) }
-        CardAction.TestQueue -> OutlinedButton(onClick = onQueue) { Text("🧪 加入测试队列", fontSize = 12.sp) }
-        CardAction.Finished -> OutlinedButton(onClick = {}, enabled = false) { Text("活动已结束", fontSize = 12.sp) }
-        CardAction.GrabEnded -> OutlinedButton(onClick = {}, enabled = false) { Text("抢票已截止", fontSize = 12.sp) }
-        CardAction.Ongoing -> OutlinedButton(onClick = {}, enabled = false) { Text("活动进行中", fontSize = 12.sp) }
-        CardAction.ScheduleGrab -> Button(onClick = onQueue) { Text("预约抢票", fontSize = 12.sp) }
-        CardAction.InstantGrab -> Button(onClick = onInstant) { Text("立即抢票", fontSize = 12.sp) }
-        CardAction.LeakGrab -> Button(onClick = onQueue) { Text("挂机捡漏", fontSize = 12.sp) }
+        CardAction.Unqueue -> OutlinedButton(
+            onClick = onUnqueue,
+            shape = buttonShape,
+            border = BorderStroke(1.dp, Color(0x66EF4444)),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = Color(0x14EF4444),
+                contentColor = Color(0xFFDC2626)
+            ),
+            contentPadding = buttonPadding
+        ) { Text("移出挂机", fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+        CardAction.TestQueue -> OutlinedButton(
+            onClick = onQueue,
+            shape = buttonShape,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ),
+            contentPadding = buttonPadding
+        ) { Text("🧪 测试队列", fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+        CardAction.Finished -> OutlinedButton(
+            onClick = {},
+            enabled = false,
+            shape = buttonShape,
+            border = disabledBorder,
+            colors = disabledButtonColors,
+            contentPadding = buttonPadding
+        ) { Text("活动已结束", fontSize = 12.sp) }
+        CardAction.GrabEnded -> OutlinedButton(
+            onClick = {},
+            enabled = false,
+            shape = buttonShape,
+            border = disabledBorder,
+            colors = disabledButtonColors,
+            contentPadding = buttonPadding
+        ) { Text("抢票已截止", fontSize = 12.sp) }
+        CardAction.Ongoing -> OutlinedButton(
+            onClick = {},
+            enabled = false,
+            shape = buttonShape,
+            border = disabledBorder,
+            colors = disabledButtonColors,
+            contentPadding = buttonPadding
+        ) { Text("活动进行中", fontSize = 12.sp) }
+        CardAction.ScheduleGrab -> Button(
+            onClick = onQueue,
+            shape = buttonShape,
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            contentPadding = buttonPadding
+        ) { Text("预约抢票", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+        CardAction.InstantGrab -> Button(
+            onClick = onInstant,
+            shape = buttonShape,
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            contentPadding = buttonPadding
+        ) { Text("立即抢票", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+        CardAction.LeakGrab -> Button(
+            onClick = onQueue,
+            shape = buttonShape,
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            contentPadding = buttonPadding
+        ) { Text("挂机捡漏", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
         CardAction.None -> Unit
     }
 }
 
-/** 专家与活动详情弹窗(对应桌面版的「专家详情」) */
+/** 专家与活动详情弹窗(对应桌面版的「专家详情」) - 现代卡片化排版 */
 @Composable
 private fun ActivityDetailDialog(activity: Activity, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
         title = {
-            Text(
-                text = activity.lecturer?.let { "👨‍ $it" } ?: "📖 活动详情",
-                fontSize = 16.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = activity.lecturer?.let { "👨‍💼 $it" } ?: "📖 活动详情",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                // 核心认定徽章行
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CreditBadge(activity.credit)
+                    InspectBadge(activity.inspectRaw?.let { it == "是" })
+                    activity.campusGroup?.let { campus ->
+                        Badge(
+                            text = "🏫 $campus",
+                            fg = MaterialTheme.colorScheme.primary,
+                            bg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                        )
+                    }
+                }
+            }
         },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CreditBadge(activity.credit)
-                    InspectBadge(activity.inspectRaw?.let { it == "是" })
-                }
-                Spacer(Modifier.height(8.dp))
-
-                InfoRow("活动名称", activity.name)
-                InfoRow("学术主题", activity.theme)
-                InfoRow("内部编号", activity.code, mono = true)
-                InfoRow("举办单位", activity.organizer)
-                InfoRow("校区", activity.campusGroup)
-                InfoRow("地点", activity.address)
-                InfoRow("抢票时间", TimeUtil.formatRange(activity.ticketStart, activity.ticketEnd))
-                InfoRow("活动时间", TimeUtil.formatRange(activity.startTime, activity.endTime))
-                // 余票/总票: 与卡片上那个徽章同一套口径(都来自 VotesLabels 纯函数),
-                // 免得两处对同一场活动给出不一样的数字。
-                // 未探测过且通道仍未关闭时写"未探测"—— 不拿配额冒充余票。
-                val votes = VotesLabels.of(activity)
-                InfoRow(
-                    "余票",
-                    if (votes.numerator == VotesLabels.UNKNOWN) "未探测（点卡片上的「查余票」获取）"
-                    else "${votes.numerator} 张"
-                )
-                InfoRow("总票", activity.votesCapacity.takeIf { it > 0 }?.let { "$it 张" } ?: "未知")
-                InfoRow("咨询电话", activity.phone, mono = true)
-                InfoRow("录入信息", activity.createdUser?.let { u -> activity.createdTime?.let { t -> "$t · $u" } })
-
-                activity.introduce?.let {
-                    Spacer(Modifier.height(8.dp))
-                    HorizontalDivider()
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "专家背景与讲座介绍",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = it,
-                        fontSize = 13.sp,
-                        lineHeight = 21.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                // 1. 活动名称与主题卡片
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            text = activity.name,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 21.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        activity.theme?.takeIf { it.isNotBlank() && it != activity.name }?.let { theme ->
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "🎤 主题：$theme",
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
 
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "学分认定说明：${activity.credit.desc}",
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                // 2. 时间与地点安排卡片
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        DetailItemRow("🕒 活动时段", TimeUtil.formatRange(activity.startTime, activity.endTime))
+                        DetailItemRow("🎟️ 抢票窗口", TimeUtil.formatRange(activity.ticketStart, activity.ticketEnd))
+                        DetailItemRow("📍 举办校区", activity.campusGroup ?: "校本部")
+                        DetailItemRow("🏛️ 具体地点", activity.address ?: "待校方通知")
+                        activity.organizer?.let {
+                            DetailItemRow("🏢 举办单位", it)
+                        }
+                    }
+                }
+
+                // 3. 专家背景与讲座介绍
+                activity.introduce?.takeIf { it.isNotBlank() }?.let { intro ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("🎓", fontSize = 14.sp)
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "专家背景与讲座介绍",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = intro,
+                                fontSize = 12.5.sp,
+                                lineHeight = 20.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                // 4. 学分认定说明与核验信息卡片 (带浅绿色边框)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0x1410B981), RoundedCornerShape(12.dp))
+                        .border(1.dp, Color(0x3310B981), RoundedCornerShape(12.dp))
+                        .padding(14.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "📜 学分认定说明",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF047857)
+                        )
+                        Text(
+                            text = activity.credit.desc,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = Color(0xFF065F46)
+                        )
+                        if (!activity.phone.isNullOrBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "📞 咨询电话：${activity.phone}",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF065F46),
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                        activity.code?.let { code ->
+                            Text(
+                                text = "🏷️ 内部编号：$code",
+                                fontSize = 11.sp,
+                                color = Color(0xFF047857).copy(alpha = 0.8f),
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                        activity.createdTime?.let { t ->
+                            Text(
+                                text = "📝 录入信息：$t ${activity.createdUser.orEmpty()}",
+                                fontSize = 10.5.sp,
+                                color = Color(0xFF047857).copy(alpha = 0.7f)
+                            )
+                        }
+                    }
+                }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
+        confirmButton = {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)
+            ) {
+                Text("关闭", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        }
     )
+}
+
+@Composable
+private fun DetailItemRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(96.dp)
+        )
+        Text(
+            text = value,
+            fontSize = 12.5.sp,
+            lineHeight = 17.sp,
+            fontWeight = FontWeight.Normal,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+    }
 }

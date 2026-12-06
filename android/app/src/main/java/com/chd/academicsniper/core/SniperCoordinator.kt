@@ -44,7 +44,19 @@ class SniperCoordinator(
 
     val hasRunningTasks: Boolean get() = tasks.isNotEmpty()
 
-    fun list(): List<SniperTask> = tasks.values.map { it.snapshot }.sortedBy { it.startedAt }
+    fun list(): List<SniperTask> {
+        val advanceMs = config.advanceMs.toLong()
+        return tasks.values.map { running ->
+            val snap = running.snapshot
+            if (snap.phase == SniperTask.Phase.Countdown) {
+                val targetMs = snap.ticketStart?.let { s -> TimeUtil.parseMs(s) }
+                if (targetMs != null) {
+                    snap.remainingMs = maxOf(0L, timeSync.getRemainingMs(targetMs - advanceMs))
+                }
+            }
+            snap.copy()
+        }.sortedBy { it.startedAt }
+    }
 
     fun isRunning(activityId: String): Boolean = tasks.containsKey(activityId)
 
@@ -96,12 +108,17 @@ class SniperCoordinator(
             }
 
             val engine = SniperEngine(api, timeSync, notifier, SniperSettings.from(config))
+            val advanceMs = config.advanceMs.toLong()
+            val initialRemaining = detail.ticketStartMs?.let {
+                maxOf(0L, timeSync.getRemainingMs(it - advanceMs))
+            } ?: 0L
             val snapshot = SniperTask(
                 activityId = id,
                 activityName = detail.name,
                 ticketStart = detail.ticketStart,
                 ticketEnd = detail.ticketEnd,
-                startedAt = System.currentTimeMillis()
+                startedAt = System.currentTimeMillis(),
+                remainingMs = initialRemaining
             )
 
             engine.eventListener = { ev ->
@@ -145,6 +162,9 @@ class SniperCoordinator(
                     )
                 } finally {
                     tasks.remove(id)
+                    if (tasks.isEmpty()) {
+                        timeSync.unlock()
+                    }
                     onTasksChanged?.invoke()
                 }
             }
@@ -170,6 +190,9 @@ class SniperCoordinator(
             it.job.cancel()
             tasks.remove(activityId)
         }
+        if (tasks.isEmpty()) {
+            timeSync.unlock()
+        }
         onTasksChanged?.invoke()
     }
 
@@ -179,6 +202,7 @@ class SniperCoordinator(
             it.job.cancel()
         }
         tasks.clear()
+        timeSync.unlock()
         onTasksChanged?.invoke()
     }
 

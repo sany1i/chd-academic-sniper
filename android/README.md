@@ -3,10 +3,10 @@
 > ## 📦 我要装到手机上，APK 在哪？
 >
 > ```
-> D:\Projects\Project_6\dist\android\CHD_Academic_Sniper_Android_v1.1.4_release.apk
+> dist/android/CHD_Academic_Sniper_Android_v1.4_beta_release.apk
 > ```
 >
-> 用 `release` 那个（10.4MB）。传到手机点击安装即可（需在设置里允许「未知来源」）。
+> 用 `release` 那个（12MB）。传到手机点击安装即可（需在设置里允许「未知来源」）。
 >
 > `debug` 那个是同一个应用的调试版（包名带 `.debug`，可与正式版共存），平时用不着。
 >
@@ -14,7 +14,7 @@
 > 但那个目录有 300MB 构建产物、时常被清理；`dist\android\` 是**稳定的成品导出位置**，
 > 每次跑 `build.ps1` 都会自动刷新它，所以认准 `dist\android\` 就不会找不到。
 
-这是桌面版（`D:\Projects\Project_6` 根目录的 Node.js + Web 版本）的 **Android 原生 Kotlin 重写**。
+这是桌面版（仓库根目录的 Node.js + Web 版本）的 **Android 原生 Kotlin 重写**。
 
 ## 为什么是重写而不是"打包"
 

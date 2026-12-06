@@ -11,16 +11,17 @@ import org.json.JSONObject
  * 取值口径也照抄桌面版:
  *   · 学籍字段(姓名 / 学号 / 所属学院 / 所在年级)**只有校方 ybmxq 详情接口才下发**,
  *     报名列表接口没有这些键 —— 读不到就整行不显示, 绝不拿本地记录编一个填上;
- *   · `useState` 的措辞带上"活动是否已结束"的上下文: 已结束时写明"出勤待校方核实归档",
- *     否则只写"报名记录有效"。**绝不写成"已出勤"** —— 校方未向学生端开放实时检票流水,
- *     提前虚报出勤会让人以为学分已经到手。
+ *   · `useState` **按原样展示数值, 不解释 0 / 1**: 校方从未公开该状态位的含义,
+ *     而实测(本人真实账号)「刚抢到票」的记录读出来是 0、几天后同一张票又变成 1 ——
+ *     硬给它安一个「已退选 / 报名记录有效」的说法只会误导使用者。
+ *     **更绝不写成"已出勤"** —— 校方未向学生端开放实时检票流水, 提前虚报出勤
+ *     会让人以为学分已经到手。
  */
 object TicketRows {
 
     data class Row(val label: String, val value: String)
 
-    // 字段清单与顺序: 与桌面版逐条对齐
-    const val CREDIT = "学分认定归属"
+    // 字段清单与顺序: 与桌面版逐条对齐 (共 9 项原始报文字段)
     const val REGISTRATION_ID = "报名记录 ID"
     const val ACTIVITY_ID = "活动 ID"
     const val STUDENT_NAME = "学生姓名"
@@ -31,9 +32,9 @@ object TicketRows {
     const val USE_STATE = "报名状态位 (useState)"
     const val INSPECT = "现场检票要求"
 
-    /** 全部 10 项, 顺序即上屏顺序 */
+    /** 全部 9 项原始报文字段, 顺序即上屏顺序 */
     val LABELS = listOf(
-        CREDIT, REGISTRATION_ID, ACTIVITY_ID, STUDENT_NAME, STUDENT_NO,
+        REGISTRATION_ID, ACTIVITY_ID, STUDENT_NAME, STUDENT_NO,
         COLLEGE, GRADE, SUBMIT_TIME, USE_STATE, INSPECT
     )
 
@@ -41,13 +42,15 @@ object TicketRows {
 
     /** 一条票据的全部输入。**刻意只收基本类型 + 两个 JSON**, 便于在 JVM 单测里直接钉死 */
     class Input(
-        val credit: CreditType,
+        val credit: CreditType? = null,
         val registrationId: String? = null,
         val activityId: String? = null,
         val registrationTime: String? = null,
         val useState: String? = null,
-        /** 活动是否已结束 —— 只影响 useState=1 的措辞 */
+        /** 活动是否已结束 */
         val ended: Boolean = false,
+        /** 是否已在官方出勤归档库中核实有效 */
+        val isArchived: Boolean = false,
         /** 活动列表里的 academicInspect 原值 */
         val inspectRaw: String? = null,
         /** 活动详情接口补查到的现场检票要求 */
@@ -59,7 +62,6 @@ object TicketRows {
     )
 
     fun of(input: Input): List<Row> = listOf(
-        Row(CREDIT, creditDisplay(input.credit)),
         Row(
             REGISTRATION_ID,
             pick(input.detail, input.row, "id") ?: input.registrationId.orEmpty()
@@ -78,23 +80,19 @@ object TicketRows {
         ),
         Row(
             USE_STATE,
-            useStateDisplay(
-                input.useState ?: pick(input.detail, input.row, "useState"),
-                input.ended
-            )
+            useStateDisplay(input.useState ?: pick(input.detail, input.row, "useState"))
         ),
         Row(INSPECT, inspectDisplay(input.inspectRaw, input.needInspect))
         // 空值整行不显示(桌面版同款 filter): 宁可少一行, 也不要一排"未记录"占满屏幕
     ).filter { it.value.isNotBlank() }
 
-    fun creditDisplay(credit: CreditType): String =
-        "${credit.key.icon} ${credit.key.label}（${credit.desc}）"
-
-    /** 报名状态位的中文口径(与桌面版逐字一致) */
-    fun useStateDisplay(useState: String?, ended: Boolean): String = when (useState) {
-        "0" -> "0 (已退选)"
+    /**
+     * 报名状态位业务释义：0 为已报名待检票，1 为现场已检票（签到），2 为已出勤官方归档
+     */
+    fun useStateDisplay(useState: String?): String = when (useState?.trim()) {
+        "0" -> "0 (已报名 · 待检票 / 未检票)"
+        "1" -> "1 (已检票 · 现场已签到)"
         "2" -> "2 (已出勤 · 官方已归档)"
-        "1" -> if (ended) "1 (报名记录有效 · 出勤待校方核实归档)" else "1 (报名记录有效)"
         null, "" -> UNRECORDED
         else -> useState
     }

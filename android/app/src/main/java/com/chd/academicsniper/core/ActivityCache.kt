@@ -8,6 +8,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -96,6 +99,17 @@ class ActivityCache(
     /** 详情短缓存: id -> (时间戳, 详情) */
     private val detailCache = HashMap<String, Pair<Long, Activity>>()
 
+    private val _viewFlow = MutableStateFlow(
+        load()?.let {
+            CacheView(it.activities, it.total, it.savedAt, false, null, it.partial, null)
+        } ?: CacheView(emptyList(), 0, null, false, null, true, null)
+    )
+    val viewFlow: StateFlow<CacheView> = _viewFlow.asStateFlow()
+
+    fun notifyView() {
+        _viewFlow.value = getView()
+    }
+
     private val cacheFile: File get() = File(context.filesDir, CACHE_FILE)
 
     // ---------------- 缓存存取 ----------------
@@ -134,9 +148,11 @@ class ActivityCache(
                 put("activities", arr)
             }
             cacheFile.writeText(obj.toString(), Charsets.UTF_8)
+            notifyView()
         } catch (e: Exception) {
             // 落盘失败不影响内存使用, 但要让上层能看到
             lastError = "活动缓存写入失败: ${e.message}"
+            notifyView()
         }
     }
 
@@ -212,6 +228,10 @@ class ActivityCache(
             row.json.put("academicVotes", it)
         }
         detail.ybm?.let { row.json.put("academicYbm", it) }
+        if (detail.totalVotes == null && row.totalVotes != null) {
+            detail.totalVotes = row.totalVotes
+        }
+        save()
     }
 
     /**
@@ -219,8 +239,12 @@ class ActivityCache(
      * 只发 1 个详情请求, 不做全校同步。
      */
     suspend fun refreshOneVotes(id: String): Activity? {
-        val detail = getDetailFresh(id)
-        if (detail != null) updateRowFromDetail(id, detail)
+        val detail = getDetailFresh(id) ?: return null
+        val row = cache?.activities?.firstOrNull { it.id == id }
+        if (row != null) {
+            updateRowFromDetail(id, detail)
+            return row
+        }
         return detail
     }
 
@@ -314,11 +338,17 @@ class ActivityCache(
         if (syncing) return getView()      // 正在全量同步时不要并发插队
         syncing = true
         progress = SyncProgress(1, 1, 0)
+        notifyView()
         try {
             val page = fetchPage(1)
             if (page.rows.isNotEmpty()) {
                 for (row in page.rows) row.totalVotes = row.votes ?: 0
                 enrichRows(page.rows.filter { isActiveRow(it) })
+                for (row in page.rows) {
+                    if (!isActiveRow(row) && row.remainingVotes == null) {
+                        row.remainingVotes = 0
+                    }
+                }
 
                 val prev = load()
                 val byId = LinkedHashMap<String, Activity>()
@@ -326,11 +356,12 @@ class ActivityCache(
                 page.rows.forEach { byId[it.id] = it }     // 第一页覆盖同 id
                 val merged = byId.values.sortedWith(rowComparator)
 
+                val isPartial = if (page.total > merged.size) true else (prev?.partial ?: false)
                 cache = CacheData(
                     savedAt = System.currentTimeMillis(),
                     total = if (page.total > 0) page.total else (prev?.total ?: merged.size),
-                    // 从未全量同步过则仍标 partial, 界面据此提示"建议点【获取所有活动】"
-                    partial = prev?.partial ?: true,
+                    // 若校方声明总数大于本地已合并数（例如单次新增>20场），标 partial 提示用户可按需拉全量
+                    partial = isPartial,
                     activities = merged.toMutableList()
                 )
                 lastError = null
@@ -339,9 +370,11 @@ class ActivityCache(
         } catch (e: Exception) {
             // 失败保留旧缓存, 只记录原因(由 getView 带给界面)
             lastError = e.message
+            notifyView()
         } finally {
             syncing = false
             progress = null
+            notifyView()
         }
         return getView()
     }
@@ -362,6 +395,7 @@ class ActivityCache(
 
     private suspend fun doSync(): CacheView {
         syncing = true
+        notifyView()
         val all = ArrayList<Activity>()
         val seen = HashSet<String>()
         var total = 0
@@ -370,13 +404,15 @@ class ActivityCache(
             var pageTotal = 0
             var pagesNeeded = MAX_PAGES
             for (page in 1..MAX_PAGES) {
-                progress = SyncProgress(page, null, all.size)
+                progress = SyncProgress(page, if (pageTotal > 0) minOf(MAX_PAGES, pagesNeeded) else null, all.size)
+                notifyView()
                 val (rows, t) = fetchPage(page)
                 // 服务器声明了总数就能算出总页数, 供界面显示进度
                 if (t > 0) {
                     pageTotal = t
                     pagesNeeded = (t + PAGE_SIZE - 1) / PAGE_SIZE
                     progress = SyncProgress(page, minOf(MAX_PAGES, pagesNeeded), all.size)
+                    notifyView()
                 }
                 if (rows.isEmpty()) break
                 if (pageTotal > 0) total = pageTotal
@@ -389,13 +425,11 @@ class ActivityCache(
                         all.add(row)
                     }
                 }
+                progress = SyncProgress(page, if (pageTotal > 0) minOf(MAX_PAGES, pagesNeeded) else null, all.size)
+                notifyView()
+
                 if (rows.size < PAGE_SIZE) {
-                    // 短页通常就是最后一页 —— 但**不能无条件当成结束**。
-                    // 同步要连拉 20 多页, 中途若校方列表被改动(比如刚发布一场新活动), 整列会向后
-                    // 错位: 有些行在两页里重复出现(被 seen 去重), 同时末尾的行被挤出我们请求的页范围。
-                    // 实测反馈: 界面显示"本地 456 / 校方声明 457 场", 就是这种错位丢了一行。
-                    // 所以只有在"已收齐声明总数"或"服务器没声明总数"时才收工;
-                    // 另留 2 页余量, 避免校方 total 长期虚高时把请求数拖到 MAX_PAGES(60 页)。
+                    // 短页通常就是最后一页 —— 但不能无条件当成结束
                     if (pageTotal <= 0 || seen.size >= pageTotal || page >= pagesNeeded + 2) break
                 }
                 if (newIds == 0) break                 // 服务器重复返回同一批(分页异常), 防死循环
@@ -404,10 +438,6 @@ class ActivityCache(
 
             // 仅对活跃行抓取实时余票详情
             enrichRows(all.filter { isActiveRow(it) })
-            // 历史行(非活跃)不探测余票, 因此**不能**把它写成 0 ——
-            // 那会让界面把每一场已结束的活动都谎报成"已抢光"(这正是之前的问题)。
-            // 保持 null 表达"未探测", 由界面按活动状态显示"活动已结束 / 抢票截止"。
-            // (与桌面版不同: 桌面版的卡片徽章本就按状态分支显示, 不受此影响)
 
             // 网络中断等情况下, 用旧缓存补齐本次未能拉取的历史行
             load()?.activities?.let { prev ->
@@ -428,28 +458,33 @@ class ActivityCache(
         } catch (e: Exception) {
             // 保留旧缓存, 只记录原因
             lastError = e.message
+            notifyView()
         } finally {
             syncing = false
             progress = null
+            notifyView()
         }
 
         return getView()
     }
 
     /**
-     * 首次启动快速首屏: 仅拉第 1 页 + 活跃行详情, 写入"未同步完"的缓存,
-     * 同时后台触发全量同步补齐剩余页面。
+     * 首次启动快速首屏: 仅拉第 1 页并秒开呈现，同时后台无感全量同步补齐剩余页面。
+     * 活跃行的实时余票放在后台静默探测，绝对不阻塞首屏渲染。
      */
     suspend fun bootstrap(): CacheView {
         if (cache != null) return getView()
         try {
             lastBootstrapAt = System.currentTimeMillis()
+            syncing = true
+            progress = SyncProgress(1, 1, 0)
+            notifyView()
+
             val (rows, pageTotal) = fetchPage(1)
             if (rows.isNotEmpty()) {
                 for (row in rows) {
                     row.totalVotes = row.votes ?: 0
                 }
-                enrichRows(rows.filter { isActiveRow(it) })
 
                 val merged = ArrayList(rows)
                 val prev = load()
@@ -466,15 +501,30 @@ class ActivityCache(
                     partial = true,   // 未同步完, 下次打开仍会触发后台同步
                     activities = merged
                 )
-                save()
+                save() // save() 内部会自动调用 notifyView() 触发 UI 首屏秒出！
             }
         } catch (e: Exception) {
             lastError = e.message
             // 首帧失败时不要留下"0 场活动 + 时间戳"的假缓存
             clearEmpty()
+            notifyView()
+        } finally {
+            syncing = false
+            progress = null
+            notifyView()
         }
-        // 无论成功与否, 后台全量同步补齐
-        scope.launch { runCatching { sync() } }
+
+        // 首屏秒出后，后台静默探测第一页活跃行余票 + 自动全量同步补全
+        scope.launch {
+            val c = cache?.activities.orEmpty()
+            if (c.isNotEmpty()) {
+                runCatching {
+                    enrichRows(c.filter { isActiveRow(it) })
+                    save()
+                }
+            }
+            runCatching { sync() }
+        }
         return getView()
     }
 
@@ -487,13 +537,16 @@ class ActivityCache(
         // 空缓存视为"没有缓存": 让后续请求有机会重新同步(否则要等整个 TTL 过去)
         clearEmpty()
 
-        if (force) {
-            scope.launch { runCatching { sync() } }
-        } else if (!existed || cache == null) {
+        if (!existed || cache == null) {
             ensureBootstrap()
+        } else if (force) {
+            // 本地已有缓存时的刷新：和刷新按钮一致，仅轻量拉取第 1 页，绝不全量逐页拉取
+            scope.launch { runCatching { refreshFirstPage() } }
         } else if (!isFresh() || cache?.partial == true) {
-            scope.launch { runCatching { sync() } }
+            // 本地已有缓存但已过 TTL（如后台停留过久唤醒）：在后台仅静默刷新第一页，与刷新按钮一致，避免反复重下全校活动
+            scope.launch { runCatching { refreshFirstPage() } }
         }
+        notifyView()
         return getView()
     }
 

@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.app.PendingIntent
+import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -29,7 +31,10 @@ class Notifier(
     companion object {
         const val CHANNEL_SNIPE = "snipe_result"
         const val CHANNEL_TASK = "snipe_task"
+        const val CHANNEL_NEW_ACTIVITY = "new_activity_alert"
+        const val CHANNEL_WATCHER = "activity_watcher"
         private const val NOTIFY_ID_RESULT = 1001
+        private const val NOTIFY_ID_WATCHER = 1002
     }
 
     init {
@@ -56,6 +61,27 @@ class Notifier(
                 // 常驻任务通知用 LOW: 不响不震, 只在通知栏静静待着
                 NotificationManager.IMPORTANCE_LOW
             ).apply { description = "挂机倒计时进行中的常驻提示" }
+        )
+
+        mgr.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_NEW_ACTIVITY,
+                "活动上新提醒",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "发现校方发布新讲座/活动时的弹窗与响铃提醒"
+                enableVibration(true)
+            }
+        )
+
+        mgr.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_WATCHER,
+                "后台活动巡检状态",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "后台低功耗静默巡检进行中的常驻提示"
+            }
         )
     }
 
@@ -137,4 +163,80 @@ class Notifier(
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
+
+    /** 新活动上新通知(高优先级、带声音振动与点击跳转) */
+    fun notifyNewActivities(activities: List<Activity>) {
+        if (!canNotify() || activities.isEmpty()) return
+        val count = activities.size
+        val first = activities[0]
+        val title = if (count == 1) "发现新学术活动" else "发现 $count 场新学术活动"
+
+        val summaryLines = activities.joinToString("\n") { act ->
+            val credit = if (act.type?.contains("实践") == true || act.name.contains("青咖沙龙") || act.code?.startsWith("qksl") == true) {
+                "【科创实践学分】"
+            } else {
+                "【学术学分】"
+            }
+            val start = act.ticketStart?.ifEmpty { "待定" } ?: "待定"
+            "• $credit ${act.name} (抢票: $start)"
+        }
+
+        // 点击通知直接打开本 App
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = if (launchIntent != null) {
+            PendingIntent.getActivity(
+                context,
+                0,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            )
+        } else null
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_NEW_ACTIVITY)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle(title)
+            .setContentText(if (count == 1) first.name else "${first.name} 等 $count 场新活动")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(summaryLines))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+
+        if (pendingIntent != null) {
+            builder.setContentIntent(pendingIntent)
+        }
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(System.currentTimeMillis().toInt(), builder.build())
+        }
+    }
+
+    /** 巡检服务常驻静默通知 */
+    fun buildWatcherNotification(title: String, text: String): android.app.Notification {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = if (launchIntent != null) {
+            PendingIntent.getActivity(
+                context,
+                0,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            )
+        } else null
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_WATCHER)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+
+        if (pendingIntent != null) {
+            builder.setContentIntent(pendingIntent)
+        }
+
+        return builder.build()
+    }
 }

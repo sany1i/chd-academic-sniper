@@ -54,7 +54,7 @@ object Classification {
         val c = code?.trim().orEmpty().uppercase()
         val n = name?.trim().orEmpty()
 
-        if (t == "校级实践活动" ||
+        if (t == "校级实践活动" || t == "科创实践活动" ||
             PRACTICE_CODE_PREFIX.any { c.startsWith(it) } ||
             PRACTICE_NAME.containsMatchIn(n)
         ) {
@@ -69,6 +69,137 @@ object Classification {
         }
 
         return CreditType(CreditKey.Other, DESC_OTHER)
+    }
+
+    /**
+     * 判断学术活动/出勤记录是否属于【校级】学术讲座。
+     * 规则:
+     *   1. type 明确包含 "校" (如 "校级讲座")；
+     *   2. type 明确包含 "院" 时返回 false (院级讲座)；
+     *   3. 编码以前缀匹配校级讲座 (HXJT 虹学讲堂, RGZN 人工智能, CADJT 长安大讲堂, BSLT 博士论坛, XHJT 等)；
+     *   4. 活动名称包含 "校级"、"“虹”学"、"虹学"、"长安大讲堂"、"博士论坛" 等校级专属标识。
+     */
+    fun isSchoolLevel(name: String?, type: String?, code: String?): Boolean {
+        val t = type?.trim().orEmpty()
+        if (t.contains("校")) return true
+        if (t.contains("院")) return false
+        val c = code?.trim()?.uppercase().orEmpty()
+        if (ACADEMIC_CODE_PREFIX.any { c.startsWith(it) }) return true
+        val n = name?.trim().orEmpty()
+        if (n.contains("校级") || ACADEMIC_NAME.containsMatchIn(n)) return true
+        return false
+    }
+
+    // ---------------- 出勤归档的学分归并（学术 / 科创实践 / 其他） ----------------
+
+    /** 出勤归档「分类查看」的"全部"取值; 其余三档直接复用 [CreditKey.key], 不再各写一份字面量 */
+    const val CREDIT_FILTER_ALL = "全部"
+
+    /**
+     * 出勤归档的学分短标题（看板分栏与筛选按钮上用）。
+     *
+     * 手机窄屏把「科创实践学分」六个字和"N 场"并排塞进半宽列里会**挤到换行**,
+     * 双栏被顶成一高一低, 排版就乱了 —— 所以手机上统一用 4 字的「科创学分」。
+     * 桌面端空间充足, 仍用「科创实践学分」全称。
+     */
+    const val PRACTICE_TALLY_TITLE = "科创学分"
+
+    /**
+     * 校方 STATISTICS 的 ACADEMIC_TYPE 原串 → 学分类别。
+     *
+     * 校方归档库的汇总只给「校级讲座 / 院级讲座 / 校级实践活动」这类原串,
+     * 归并规则必须与 [creditOf] **完全一致** —— 否则同一场活动在汇总与明细里
+     * 会被归进不同学分, 屏幕上的两个数字就互相打架。
+     */
+    fun creditKeyOfSchoolType(type: String?): CreditKey {
+        val t = type?.trim().orEmpty()
+        if (t.isEmpty()) return CreditKey.Other
+        if (t == "校级实践活动" || t.contains("实践") || t.contains("科创")) return CreditKey.Practice
+        if (t.contains("讲座") || t.contains("学术")) return CreditKey.Academic
+        return CreditKey.Other
+    }
+
+    /**
+     * 出勤归档的学分类别归并结果。
+     *
+     * 三桶之和**恒等于明细条数** —— 看板、筛选按钮、列表必须同源;
+     * 各算各的必然出现"全部 12 场, 可学术 5 + 科创 4"这种对不上的数字,
+     * 而未归类的记录在筛选栏里更是**无处可查**。
+     */
+    data class CreditBuckets<T>(
+        val academic: List<T>,
+        val practice: List<T>,
+        val other: List<T>,
+        /** 是否有明细。有明细以明细为准(它同时决定列表内容); 无明细则用校方权威汇总 */
+        val byRows: Boolean,
+        val declaredAcademic: Int,
+        val declaredPractice: Int,
+        val declaredOther: Int
+    ) {
+        val academicCount: Int get() = if (byRows) academic.size else declaredAcademic
+        val practiceCount: Int get() = if (byRows) practice.size else declaredPractice
+        val otherCount: Int get() = if (byRows) other.size else declaredOther
+        val totalCount: Int get() = academicCount + practiceCount + otherCount
+
+        /** 按筛选档取要展示的明细; "全部"即原样返回 */
+        fun rowsFor(filter: String): List<T> = when (filter) {
+            CreditKey.Academic.key -> academic
+            CreditKey.Practice.key -> practice
+            CreditKey.Other.key -> other
+            else -> academic + practice + other
+        }
+    }
+
+    /**
+     * 把归档明细按学分归并成三桶。
+     *
+     * 口径取舍（与桌面版 `attendanceBuckets()` 逐步对齐）:
+     *   1. 有明细时以**明细逐条归类**为准 —— 它同时决定列表内容,
+     *      筛选按钮上的数字必须等于点进去看到的条数;
+     *   2. 未归类的记录进 [CreditBuckets.other], 而不是被静默丢掉;
+     *   3. 明细缺失时由调用方改用校方权威汇总(declared* 字段)展示。
+     *
+     * @param keyOf 取某条明细的学分类别。传 [creditOf] 的适配 lambda 即可 ——
+     *        这样本文件依旧不必认识网络模型(见文件头的设计取舍)。
+     * @param declared 校方 STATISTICS 的 (ACADEMIC_TYPE, 场次) 列表, 仅用于汇总口径。
+     */
+    fun <T> bucketByCredit(
+        records: List<T>,
+        keyOf: (T) -> CreditKey,
+        declared: List<Pair<String, Int>> = emptyList()
+    ): CreditBuckets<T> {
+        val academic = mutableListOf<T>()
+        val practice = mutableListOf<T>()
+        val other = mutableListOf<T>()
+        records.forEach { r ->
+            when (keyOf(r)) {
+                CreditKey.Academic -> academic.add(r)
+                CreditKey.Practice -> practice.add(r)
+                CreditKey.Other -> other.add(r)
+            }
+        }
+
+        var dAcademic = 0
+        var dPractice = 0
+        var dOther = 0
+        declared.forEach { (type, count) ->
+            val c = if (count > 0) count else 0
+            when (creditKeyOfSchoolType(type)) {
+                CreditKey.Academic -> dAcademic += c
+                CreditKey.Practice -> dPractice += c
+                CreditKey.Other -> dOther += c
+            }
+        }
+
+        return CreditBuckets(
+            academic = academic,
+            practice = practice,
+            other = other,
+            byRows = records.isNotEmpty(),
+            declaredAcademic = dAcademic,
+            declaredPractice = dPractice,
+            declaredOther = dOther
+        )
     }
 
     // ---------------- 校区归类 ----------------

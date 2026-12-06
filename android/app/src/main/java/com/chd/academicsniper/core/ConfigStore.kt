@@ -1,6 +1,7 @@
 package com.chd.academicsniper.core
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 
 /**
@@ -15,15 +16,16 @@ import androidx.core.content.edit
  */
 class ConfigStore(context: Context) {
 
-    private val prefs = context.getSharedPreferences("sniper_config", Context.MODE_PRIVATE)
+    val prefs: SharedPreferences = context.getSharedPreferences("sniper_config", Context.MODE_PRIVATE)
 
     companion object {
         const val DEFAULT_BASE_URL = "https://xshd.chd.edu.cn/teunk"
-        const val DEFAULT_ADVANCE_MS = 120
+        const val DEFAULT_ADVANCE_MS = 500
         const val DEFAULT_INTERVAL_MS = 150
         const val DEFAULT_MAX_RETRIES = 35
         const val DEFAULT_CONCURRENCY = 5
         const val DEFAULT_CACHE_TTL_MINUTES = 120
+        const val DEFAULT_WATCHER_INTERVAL_MINUTES = 60
     }
 
     /** 登录凭证(JWT)。空串表示尚未绑定 */
@@ -39,10 +41,13 @@ class ConfigStore(context: Context) {
 
     /**
      * 提前冲刺量(ms): 在官方放票时刻之前多久开始发请求。
-     * 手机网络抖动比桌面大, 适度调大更稳 —— 提前了也只是多一轮重试, 不会失败。
+     * 手机端网络延迟较高（通常 100~300ms），默认调高至 500ms 确保新手无需手动调参即可稳妥命中开票瞬间。
      */
     var advanceMs: Int
-        get() = prefs.getInt("advanceMs", DEFAULT_ADVANCE_MS)
+        get() {
+            val v = prefs.getInt("advanceMs", DEFAULT_ADVANCE_MS)
+            return if (v == 120 || v == 350) DEFAULT_ADVANCE_MS else v
+        }
         set(v) = prefs.edit { putInt("advanceMs", v.coerceIn(0, 5000)) }
 
     /** 冲刺轮次间隔(ms) */
@@ -110,4 +115,48 @@ class ConfigStore(context: Context) {
     var lastLoginId: String
         get() = prefs.getString("lastLoginId", "").orEmpty()
         set(v) = prefs.edit { putString("lastLoginId", v.trim()) }
+
+    // ================= 后台低功耗活动巡检配置 =================
+
+    /** 是否开启后台静默活动巡检 */
+    var activityWatcherEnabled: Boolean
+        get() = prefs.getBoolean("activityWatcherEnabled", false)
+        set(v) = prefs.edit { putBoolean("activityWatcherEnabled", v) }
+
+    /** 后台活动巡检间隔(分钟)，默认 60 分钟，最低 15 分钟 (Android JobScheduler 系统底线) */
+    var activityWatcherIntervalMinutes: Int
+        get() {
+            val v = prefs.getInt("activityWatcherIntervalMinutes", DEFAULT_WATCHER_INTERVAL_MINUTES)
+            return if (v == 15 && !prefs.getBoolean("user_customized_watcher_interval", false)) {
+                DEFAULT_WATCHER_INTERVAL_MINUTES
+            } else v
+        }
+        set(v) {
+            prefs.edit {
+                putInt("activityWatcherIntervalMinutes", v.coerceIn(15, 120))
+                putBoolean("user_customized_watcher_interval", true)
+            }
+        }
+
+    /** 已知的活动 ID 集合(用于对比是否有新发布的活动) */
+    var knownActivityIds: Set<String>
+        get() = prefs.getStringSet("knownActivityIds", emptySet()) ?: emptySet()
+        set(v) = prefs.edit { putStringSet("knownActivityIds", v) }
+
+    /** 上次巡检时间戳 */
+    var watcherLastCheckTime: Long
+        get() = prefs.getLong("watcherLastCheckTime", 0L)
+        set(v) = prefs.edit { putLong("watcherLastCheckTime", v) }
+
+    /** 累计巡检次数 */
+    var watcherCheckCount: Int
+        get() = prefs.getInt("watcherCheckCount", 0)
+        set(v) = prefs.edit { putInt("watcherCheckCount", v) }
+
+    /** 重置已知活动基线 */
+    fun resetKnownActivityIds() = prefs.edit {
+        remove("knownActivityIds")
+        remove("watcherCheckCount")
+        remove("watcherLastCheckTime")
+    }
 }

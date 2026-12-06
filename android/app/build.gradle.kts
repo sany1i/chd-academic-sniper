@@ -14,11 +14,11 @@ android {
         // 24 = Android 7.0, 覆盖约 98% 在用机型, 且避开 multidex/desugaring 的额外配置
         minSdk = 24
         targetSdk = 34
-        versionCode = 15
-        versionName = "1.1.4"
+        versionCode = 41
+        versionName = "1.4-beta"
 
         // 让 BuildConfig 带上版本信息, 供"关于"页与将来的一致性校验使用
-        buildConfigField("String", "APP_VERSION_NAME", "\"1.1.4\"")
+        buildConfigField("String", "APP_VERSION_NAME", "\"1.4-beta\"")
     }
 
     buildTypes {
@@ -77,6 +77,13 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    // 相机与现场二维码扫描 (CameraX + 纯 Java ZXing Core 极速离线解码引擎, 鸿蒙/安卓纯字节码零 GMS 依赖, 缩减 20+MB 原生 .so 动态库)
+    val cameraVersion = "1.3.4"
+    implementation("androidx.camera:camera-camera2:$cameraVersion")
+    implementation("androidx.camera:camera-lifecycle:$cameraVersion")
+    implementation("androidx.camera:camera-view:$cameraVersion")
+    implementation("com.google.zxing:core:3.5.3")
 
     // 网络: 直接用 JDK/Android 自带的 HttpURLConnection + 平台内置 org.json, 零第三方依赖
     // (与桌面版"零 npm 依赖"的取向保持一致, 也省掉一整套版本兼容风险)

@@ -10,6 +10,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- 防止倒计时期间屏幕休眠(仅在用户主动开启"抢票时保持唤醒"时使用) -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 现场签到二维码相机扫描与扫码成功触觉反馈 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 引导用户授权忽略电池优化(无限制后台运行) -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:name=".SniperApp"
@@ -64,6 +71,23 @@
             android:name=".SniperService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!--
+          后台低功耗活动巡检系统 JobService: 纯静默定时拉取, 绝不常驻通知栏, 仅有新活动时弹窗推送
+        -->
+        <service
+            android:name=".ActivityWatcherService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
+
+        <!-- 开机自动唤醒后台监控(仅当用户开启该功能时生效) -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

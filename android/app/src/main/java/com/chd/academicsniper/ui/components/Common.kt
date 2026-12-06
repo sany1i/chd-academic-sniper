@@ -8,21 +8,31 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,13 +42,17 @@ import com.chd.academicsniper.core.CreditKey
 import com.chd.academicsniper.core.CreditType
 import com.chd.academicsniper.core.VotesLabel
 import com.chd.academicsniper.core.VotesLabels
+import com.chd.academicsniper.ui.theme.BadgeAcademicBg
+import com.chd.academicsniper.ui.theme.BadgeAcademicFg
+import com.chd.academicsniper.ui.theme.BadgeAmberBg
+import com.chd.academicsniper.ui.theme.BadgeAmberFg
+import com.chd.academicsniper.ui.theme.BadgeNeutralBg
+import com.chd.academicsniper.ui.theme.BadgeNeutralFg
+import com.chd.academicsniper.ui.theme.BadgePracticeBg
+import com.chd.academicsniper.ui.theme.BadgePracticeFg
 
 /**
- * 小徽章: 学分归属 / 现场检票 / 内部编号 / 余票。
- *
- * 适配要点:
- *   · 徽章一律用 sp 字号 + 自适应内边距, 不写死高度 —— 系统字体放大时不会把文字裁掉;
- *   · 长文本用 ellipsis 而不是硬截断, 保证在窄屏单列布局下也不溢出。
+ * 高级质感胶囊徽章：学分归属 / 现场检票 / 状态标签
  */
 @Composable
 fun Badge(
@@ -53,7 +67,8 @@ fun Badge(
         modifier = modifier
             .background(bg, RoundedCornerShape(6.dp))
             .then(if (border != null) Modifier.border(1.dp, border, RoundedCornerShape(6.dp)) else Modifier)
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = 8.dp, vertical = 3.5.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
@@ -71,13 +86,15 @@ fun Badge(
 @Composable
 fun CreditBadge(credit: CreditType, modifier: Modifier = Modifier) {
     val (fg, bg) = when (credit.key) {
-        CreditKey.Academic -> Color(0xFF1D4ED8) to Color(0x1F2563EB)
-        CreditKey.Practice -> Color(0xFF047857) to Color(0x1F10B981)
-        CreditKey.Other -> Color(0xFF475569) to Color(0xFFF1F5F9)
+        CreditKey.Academic -> BadgeAcademicFg to BadgeAcademicBg
+        CreditKey.Practice -> BadgePracticeFg to BadgePracticeBg
+        CreditKey.Other -> BadgeNeutralFg to BadgeNeutralBg
     }
     Badge(
         text = "${credit.key.icon} ${credit.key.shortName}",
-        fg = fg, bg = bg, border = fg.copy(alpha = 0.28f),
+        fg = fg,
+        bg = bg,
+        border = fg.copy(alpha = 0.25f),
         modifier = modifier
     )
 }
@@ -85,24 +102,14 @@ fun CreditBadge(credit: CreditType, modifier: Modifier = Modifier) {
 @Composable
 fun InspectBadge(needInspect: Boolean?, modifier: Modifier = Modifier) {
     when (needInspect) {
-        true -> Badge("现场检票", Color(0xFFB45309), Color(0x1FF59E0B), Color(0x4DF59E0B).copy(alpha = 0.3f), modifier = modifier)
-        false -> Badge("免检票", Color(0xFF059669), Color(0x1F10B981), modifier = modifier)
+        true -> Badge("现场检票", BadgeAmberFg, BadgeAmberBg, BadgeAmberFg.copy(alpha = 0.3f), modifier = modifier)
+        false -> Badge("免检票", BadgePracticeFg, BadgePracticeBg, BadgePracticeFg.copy(alpha = 0.25f), modifier = modifier)
         null -> Unit
     }
 }
 
 /**
- * 余票徽章 —— 「状态标签 + 余票/总票数字」，与桌面版 web/index.html 的余票徽章同构。
- *
- * 这个位置上已经改错过两次，两轮的教训都写在这里：
- *   1. (v1.2.6 之前) 只有一条"数值 <= 0 → 已抢光"的判断，而历史活动的余票从未探测
- *      (被当成 0)，于是**每一场已结束的活动都被显示成"已抢光"** —— 误导又刺眼；
- *   2. (v1.0.3 之前) 改成分状态标签后**把数字整个丢掉了**，已结束的卡片上再也看不到
- *      任何票数，而桌面版每个分支都是「标签 + N / M 张」。
- *
- * 现在的口径：标签照旧分状态，数字**始终显示**；未探测到的余票显示 `--`，
- * 而不是桌面版那个被硬写成 0 的占位值（理由见 core/VotesLabel.kt 的注释）。
- * 分支判定在 [VotesLabels.of] 里 —— 纯函数，单测把每个分支都钉死了。
+ * 高级质感余票徽章：规整胶囊结构 + 醒目标签，充足内边距确保文字舒展不被边框遮挡
  */
 @Composable
 fun VotesBadge(activity: Activity, modifier: Modifier = Modifier) {
@@ -110,45 +117,41 @@ fun VotesBadge(activity: Activity, modifier: Modifier = Modifier) {
 
     val (fg, bg, tagBg) = when (v.tone) {
         VotesLabel.Tone.Muted -> Triple(Color(0xFF64748B), Color(0xFFF1F5F9), Color(0xFF94A3B8))
-        VotesLabel.Tone.Warn -> Triple(Color(0xFFB45309), Color(0x1FF59E0B), Color(0xFFF59E0B))
-        VotesLabel.Tone.Ok -> Triple(Color(0xFF047857), Color(0x1F10B981), Color(0xFF10B981))
-        VotesLabel.Tone.Neutral -> Triple(Color(0xFF475569), Color(0xFFF1F5F9), Color(0xFF94A3B8))
+        VotesLabel.Tone.Warn -> Triple(BadgeAmberFg, BadgeAmberBg, Color(0xFFF59E0B))
+        VotesLabel.Tone.Ok -> Triple(BadgePracticeFg, BadgePracticeBg, Color(0xFF10B981))
+        VotesLabel.Tone.Neutral -> Triple(BadgeNeutralFg, BadgeNeutralBg, Color(0xFF94A3B8))
     }
 
     Row(
         modifier = modifier
-            // 与 AssistChip 同高(32dp): 徽章和「查余票」按钮在同一行左右相对,
-            // 高度不一致就会显得"又扁又对不齐" —— 之前正是这个问题。
             .heightIn(min = 32.dp)
             .background(bg, RoundedCornerShape(8.dp))
-            .border(1.dp, fg.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
+            .border(1.dp, fg.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // 状态标签: 实心小色块, 对应桌面版的 .badge-tag
         Box(
             modifier = Modifier
-                .background(tagBg, RoundedCornerShape(4.dp))
-                .padding(horizontal = 6.dp, vertical = 1.dp)
+                .background(tagBg, RoundedCornerShape(5.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
             Text(
                 text = v.tag,
                 color = Color.White,
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
             )
         }
-        // 数字: 余票 / 总票。刻意不设 maxLines —— 大字体下宁可折行也不截断数字
         Text(
             text = v.text,
             color = fg,
             fontSize = 12.sp,
             lineHeight = 16.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace
         )
     }
 }
@@ -157,56 +160,115 @@ fun VotesBadge(activity: Activity, modifier: Modifier = Modifier) {
 fun StatusBadge(status: Classification.Status, modifier: Modifier = Modifier) {
     val (fg, bg) = when (status) {
         Classification.Status.Grabbing -> Color(0xFF1D4ED8) to Color(0x1F2563EB)
-        Classification.Status.GrabNotStarted -> Color(0xFF7C3AED) to Color(0x1F8B5CF6)
-        Classification.Status.NotStarted -> Color(0xFF0F766E) to Color(0x1F14B8A6)
-        Classification.Status.Expired -> Color(0xFF94A3B8) to Color(0xFFF1F5F9)
-        Classification.Status.Unknown -> Color(0xFF94A3B8) to Color(0xFFF1F5F9)
+        Classification.Status.GrabNotStarted -> Color(0xFF6D28D9) to Color(0x187C3AED)
+        Classification.Status.NotStarted -> Color(0xFF0F766E) to Color(0x1814B8A6)
+        Classification.Status.Expired -> Color(0xFF64748B) to Color(0xFFF1F5F9)
+        Classification.Status.Unknown -> Color(0xFF64748B) to Color(0xFFF1F5F9)
     }
-    Badge(text = status.label, fg = fg, bg = bg, modifier = modifier)
+    Badge(text = status.label, fg = fg, bg = bg, border = fg.copy(alpha = 0.2f), modifier = modifier)
 }
 
-/** 键值展示行: 左侧标签固定宽, 右侧内容自动换行(不截断) */
+/** 键值展示行：清晰精致，左侧定宽，右侧自适应 */
 @Composable
 fun InfoRow(
     label: String,
     value: String?,
     modifier: Modifier = Modifier,
     mono: Boolean = false,
-    labelWidth: androidx.compose.ui.unit.Dp = 96.dp
+    labelWidth: androidx.compose.ui.unit.Dp = 86.dp
 ) {
     if (value.isNullOrBlank()) return
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 2.dp),
         verticalAlignment = Alignment.Top
     ) {
         Text(
             text = label,
-            fontSize = 13.sp,
-            lineHeight = 20.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.widthIn(min = labelWidth)
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+            modifier = Modifier.widthIn(min = labelWidth, max = labelWidth)
         )
         Text(
             text = value,
-            fontSize = 13.sp,
-            lineHeight = 20.sp,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.Normal,
+            fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
             color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.Medium,
-            fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default
+            modifier = Modifier.weight(1f)
         )
     }
 }
 
 /**
- * 筛选芯片组。
- *
- * 用 FlowRow 自动换行: 这是本页最关键的适配点 ——
- * 校区有 7 个选项、加上状态/学分/时段共 20 多个按钮,
- * 在手机窄屏 + 大字体下必须能自动折行, 绝不能横向溢出或被压扁。
+ * 筛选 Chip 组：精致扁平化胶囊风格
  */
 @OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun FilterChipGroup(
+    title: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(width = 3.dp, height = 12.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = title,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            options.forEach { (value, label) ->
+                val isSelected = selected == value
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onSelect(value) },
+                    label = {
+                        Text(
+                            text = label,
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        labelColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = isSelected,
+                        borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                        borderWidth = 1.dp,
+                        selectedBorderWidth = 1.dp
+                    )
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun FilterChipGroup(
     label: String,
@@ -216,54 +278,63 @@ fun FilterChipGroup(
     modifier: Modifier = Modifier,
     displayName: (String) -> String = { it }
 ) {
-    Column(modifier = modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 4.dp)
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            options.forEach { opt ->
-                FilterChip(
-                    selected = opt == selected,
-                    onClick = { onSelect(opt) },
-                    label = {
-                        Text(
-                            text = displayName(opt),
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                    )
+    FilterChipGroup(
+        title = label,
+        options = options.map { it to displayName(it) },
+        selected = selected,
+        onSelect = onSelect
+    )
+}
+
+/**
+ * 空状态提示：高品质极简居中插图与可选引导文案
+ */
+@Composable
+fun EmptyHint(
+    message: String,
+    secondaryMessage: String? = null,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 36.dp, horizontal = 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = message,
+                fontSize = 13.5.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+            if (!secondaryMessage.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = secondaryMessage,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
                 )
             }
         }
-    }
-}
-
-/** 空态/提示占位 */
-@Composable
-fun EmptyHint(text: String, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier.fillMaxWidth().padding(32.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            fontSize = 14.sp,
-            lineHeight = 22.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }

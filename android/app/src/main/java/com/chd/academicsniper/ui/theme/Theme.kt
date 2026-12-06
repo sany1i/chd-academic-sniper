@@ -25,7 +25,7 @@ private val LightScheme = lightColorScheme(
     surfaceVariant = LightSurfaceVariant,
     onSurfaceVariant = LightOnSurfaceVariant,
     outline = LightOutline,
-    outlineVariant = LightOutline,
+    outlineVariant = androidx.compose.ui.graphics.Color(0xFFE2E8F0),
     error = DangerRed
 )
 
@@ -44,7 +44,7 @@ private val DarkScheme = darkColorScheme(
     surfaceVariant = DarkSurfaceVariant,
     onSurfaceVariant = DarkOnSurfaceVariant,
     outline = DarkOutline,
-    outlineVariant = DarkOutline,
+    outlineVariant = androidx.compose.ui.graphics.Color(0xFF1E293B),
     error = androidx.compose.ui.graphics.Color(0xFFFCA5A5)
 )
 
