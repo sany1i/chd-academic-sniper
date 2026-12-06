@@ -1172,7 +1172,7 @@ class EngineRegressionTest {
             ticketsSrc.contains("的含义校方从未公开，本工具按原样展示数值"))
         assertFalse("★桌面端票夹同样不得过度解释状态位",
             webSrc.contains("校方底层状态位（<code>useState</code>）的含义校方从未公开"))
-        assertTrue("★退选按钮文案为「⚠️ 退选」", ticketsSrc.contains("\"⚠️ 退选\""))
+        assertTrue("★退选按钮文案为「退选」", ticketsSrc.contains("\"退选\""))
         assertFalse("★票夹里不得再出现「退选名额」", ticketsSrc.contains("退选名额"))
         assertFalse("★桌面端票夹里不得再出现「退选名额」", webSrc.contains("退选名额"))
     }
@@ -1615,8 +1615,8 @@ class EngineRegressionTest {
         assertNotNull("CustomAttendanceDialogs.kt 必须存在", dialogsFile)
         val dialogsSrc = dialogsFile!!.readText(Charsets.UTF_8)
 
-        // 规范措辞检查
-        assertTrue("必须包含规范学术登记须知", dialogsSrc.contains("本活动系个人自主登记，校方活动系统无此记录，仅用于个人修读统计与备忘。"))
+        // 规范措辞检查（极简版：去冗余长段声明，保留本地记录区分）
+        assertTrue("必须提示仅本地统计不写入校方系统", dialogsSrc.contains("仅本地统计，不写入校方系统"))
         assertFalse("严禁口语化表述", dialogsSrc.contains("该活动是自己添加的"))
         assertFalse("严禁歧义的校方系统无记录表述", dialogsSrc.contains("校方系统无记录"))
         assertFalse("严禁预设校级实践活动", dialogsSrc.contains("\"校级实践活动\""))
@@ -1628,11 +1628,11 @@ class EngineRegressionTest {
         val ticketsScreen = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/TicketsScreen.kt")
         assertNotNull("TicketsScreen.kt 必须存在", ticketsScreen)
         val ticketsSrc = ticketsScreen!!.readText(Charsets.UTF_8)
-        assertTrue("包含自主登记徽章", ticketsSrc.contains("📌 自主登记"))
-        assertTrue("包含自主登记入口按钮", ticketsSrc.contains("➕ 登记活动"))
-        assertTrue("自主登记卡片带删除按钮", ticketsSrc.contains("🗑️ 删除"))
+        assertTrue("包含自主登记徽章", ticketsSrc.contains("text = \"自主登记\""))
+        assertTrue("包含自主登记入口按钮", ticketsSrc.contains("isAddCustomAttendanceOpen = true"))
+        assertTrue("自主登记卡片带删除按钮", ticketsSrc.contains("Icons.Outlined.DeleteOutline"))
         assertTrue("自主登记包含独立详情弹窗", dialogsSrc.contains("fun CustomAttendanceDetailDialog"))
-        assertTrue("自主登记详情弹窗包含规范须知", dialogsSrc.contains("本活动系个人自主登记，校方活动系统无此记录，仅用于个人修读统计与备忘。"))
+        assertTrue("自主登记详情弹窗标明本地保存", dialogsSrc.contains("自主登记 · 仅本地保存"))
         assertTrue("卡片详情按钮对自主登记独立弹窗路由", ticketsSrc.contains("customDetailTarget = record"))
         assertTrue("卡片详情弹窗正确挂载", ticketsSrc.contains("CustomAttendanceDetailDialog"))
         assertTrue("卡片徽章杜绝双重自主登记标签", ticketsSrc.contains("if (!record.isCustom)"))
@@ -1747,9 +1747,9 @@ class EngineRegressionTest {
 
     @Test
     fun testAttendanceCardEditButtonAndWatcherScheduledMode() {
-        // 1. 源码门禁: 出勤归档卡片必须外露「修改信息」入口，且 TicketsScreen 挂载 EditCustomAttendanceDialog
+        // 1. 源码门禁: 出勤归档卡片必须外露编辑入口，且 TicketsScreen 挂载 EditCustomAttendanceDialog
         val ticketsSrc = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/TicketsScreen.kt")!!.readText(Charsets.UTF_8)
-        assertTrue("AttendanceCard 必须提供「✏️ 修改信息」按钮", ticketsSrc.contains("Text(\"✏️ 修改信息\""))
+        assertTrue("AttendanceCard 必须提供编辑按钮", ticketsSrc.contains("Icons.Outlined.Edit"))
         assertTrue("TicketsScreen 必须挂载 EditCustomAttendanceDialog", ticketsSrc.contains("EditCustomAttendanceDialog("))
 
         // 2. 源码门禁: 后台活动巡检支持协同唤醒 (Flex Window) 模式
@@ -1817,6 +1817,59 @@ class EngineRegressionTest {
         assertTrue("必须使用 TimePickerDialog 弹出时间", dialogSrc.contains("TimePickerDialog("))
         assertTrue("默认必须使用当前时间 Calendar.getInstance()", dialogSrc.contains("Calendar.getInstance()"))
         assertTrue("AddCustomAttendanceDialog 必须调用 DateTimePickerField", dialogSrc.contains("DateTimePickerField(\n                    value = startTime,"))
+    }
+
+    @Test
+    fun testGitHubAppUpdaterVersionCompareAndAssetPick() {
+        // 1. 语义版本号比对（含正式版 vs 预发布版、多位数段）
+        assertTrue("1.4 > 1.4-beta", com.chd.academicsniper.core.AppUpdater.isNewer("v1.4", "1.4-beta"))
+        assertTrue("1.4.1 > 1.4", com.chd.academicsniper.core.AppUpdater.isNewer("v1.4.1", "1.4"))
+        assertTrue("1.3.12 > 1.3.9", com.chd.academicsniper.core.AppUpdater.isNewer("1.3.12", "1.3.9"))
+        assertTrue("1.4-beta.2 > 1.4-beta.1", com.chd.academicsniper.core.AppUpdater.isNewer("1.4-beta.2", "1.4-beta.1"))
+        assertFalse("同版本不得提示更新", com.chd.academicsniper.core.AppUpdater.isNewer("v1.4-beta", "1.4-beta"))
+        assertFalse("1.4 与 1.4.0 等价", com.chd.academicsniper.core.AppUpdater.isNewer("1.4.0", "1.4"))
+        assertFalse("旧版本不得提示更新", com.chd.academicsniper.core.AppUpdater.isNewer("v1.3.12", "1.4-beta"))
+
+        // 2. GitHub Releases JSON 解析与 release APK 优先挑选
+        val mockJson = """
+            [
+              {
+                "tag_name": "v1.5.0-draft",
+                "draft": true,
+                "prerelease": false,
+                "name": "草稿",
+                "body": "不应被选中",
+                "html_url": "https://github.com/wxsanyi/chd-academic-sniper/releases/tag/v1.5.0-draft",
+                "assets": []
+              },
+              {
+                "tag_name": "v1.4.1",
+                "draft": false,
+                "prerelease": false,
+                "name": "v1.4.1 正式版",
+                "body": "优化 UI 并支持应用内检查更新",
+                "html_url": "https://github.com/wxsanyi/chd-academic-sniper/releases/tag/v1.4.1",
+                "assets": [
+                  {"name": "app-debug.apk", "browser_download_url": "https://example.com/debug.apk", "size": 19000000},
+                  {"name": "CHD_Academic_Sniper_Android_v1.4.1_release.apk", "browser_download_url": "https://example.com/release.apk", "size": 12500000}
+                ]
+              }
+            ]
+        """.trimIndent()
+        val parsed = com.chd.academicsniper.core.AppUpdater.parseCheckResult(mockJson, "1.4-beta")
+        assertTrue("应检测到 v1.4.1 更新", parsed is com.chd.academicsniper.core.AppUpdater.CheckResult.UpdateAvailable)
+        val release = (parsed as com.chd.academicsniper.core.AppUpdater.CheckResult.UpdateAvailable).release
+        assertEquals("v1.4.1", release.tagName)
+        assertEquals("CHD_Academic_Sniper_Android_v1.4.1_release.apk", release.apk?.name)
+        assertEquals("https://example.com/release.apk", release.apk?.downloadUrl)
+
+        val upToDate = com.chd.academicsniper.core.AppUpdater.parseCheckResult(mockJson, "1.4.1")
+        assertTrue("已是最新时返回 UpToDate", upToDate is com.chd.academicsniper.core.AppUpdater.CheckResult.UpToDate)
+
+        // 3. Manifest 权限与 FileProvider 声明门禁
+        val manifest = findUp("android/app/src/main/AndroidManifest.xml")!!.readText(Charsets.UTF_8)
+        assertTrue("Manifest 必须声明 REQUEST_INSTALL_PACKAGES", manifest.contains("REQUEST_INSTALL_PACKAGES"))
+        assertTrue("Manifest 必须声明 FileProvider", manifest.contains("androidx.core.content.FileProvider"))
     }
 
 /** 从测试工作目录(android/app)逐级向上找源码文件, 兼容在不同目录下执行 Gradle */

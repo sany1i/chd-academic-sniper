@@ -8,52 +8,69 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 private val LightScheme = lightColorScheme(
     primary = BrandBlue,
-    onPrimary = androidx.compose.ui.graphics.Color.White,
+    onPrimary = Color.White,
     primaryContainer = BrandBlueContainer,
     onPrimaryContainer = BrandBlueDark,
-    secondary = CreditPractice,
-    onSecondary = androidx.compose.ui.graphics.Color.White,
-    tertiary = CreditAcademic,
+    secondary = Color(0xFF555F71),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFD9E3F8),
+    onSecondaryContainer = Color(0xFF121C2B),
+    tertiary = CreditPractice,
+    onTertiary = Color.White,
     background = LightBackground,
     onBackground = LightOnSurface,
     surface = LightSurface,
     onSurface = LightOnSurface,
     surfaceVariant = LightSurfaceVariant,
     onSurfaceVariant = LightOnSurfaceVariant,
+    surfaceContainerLowest = LightSurfaceContainerLowest,
+    surfaceContainerLow = LightSurfaceContainerLow,
+    surfaceContainer = LightSurfaceContainer,
+    surfaceContainerHigh = LightSurfaceContainerHigh,
+    surfaceContainerHighest = LightSurfaceContainerHighest,
     outline = LightOutline,
-    outlineVariant = androidx.compose.ui.graphics.Color(0xFFE2E8F0),
-    error = DangerRed
+    outlineVariant = LightOutlineVariant,
+    error = DangerRed,
+    onError = Color.White,
+    errorContainer = BadgeRedBg,
+    onErrorContainer = BadgeRedFg
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = androidx.compose.ui.graphics.Color(0xFF93B4FF),
-    onPrimary = androidx.compose.ui.graphics.Color(0xFF0B1B3A),
-    primaryContainer = androidx.compose.ui.graphics.Color(0xFF1E3A8A),
-    onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFFDBEAFE),
-    secondary = androidx.compose.ui.graphics.Color(0xFF6EE7B7),
-    onSecondary = androidx.compose.ui.graphics.Color(0xFF06281F),
-    tertiary = androidx.compose.ui.graphics.Color(0xFF93B4FF),
+    primary = BrandDarkPrimary,
+    onPrimary = BrandDarkOnPrimary,
+    primaryContainer = BrandBlue,
+    onPrimaryContainer = BrandBlueContainer,
+    secondary = Color(0xFFBDC7DC),
+    onSecondary = Color(0xFF273141),
+    secondaryContainer = Color(0xFF3D4758),
+    onSecondaryContainer = Color(0xFFD9E3F8),
+    tertiary = Color(0xFF5EEAD4),
+    onTertiary = Color(0xFF042F2E),
     background = DarkBackground,
     onBackground = DarkOnSurface,
     surface = DarkSurface,
     onSurface = DarkOnSurface,
     surfaceVariant = DarkSurfaceVariant,
     onSurfaceVariant = DarkOnSurfaceVariant,
+    surfaceContainerLowest = DarkSurfaceContainerLowest,
+    surfaceContainerLow = DarkSurfaceContainerLow,
+    surfaceContainer = DarkSurfaceContainer,
+    surfaceContainerHigh = DarkSurfaceContainerHigh,
+    surfaceContainerHighest = DarkSurfaceContainerHighest,
     outline = DarkOutline,
-    outlineVariant = androidx.compose.ui.graphics.Color(0xFF1E293B),
-    error = androidx.compose.ui.graphics.Color(0xFFFCA5A5)
+    outlineVariant = DarkOutlineVariant,
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A),
+    onErrorContainer = Color(0xFFFFDAD6)
 )
 
-/**
- * @param darkTheme 跟随系统深色模式(默认)。桌面版没有深色模式, 这里补齐。
- * @param dynamicColor 是否使用 Android 12+ 的壁纸取色。默认关闭 ——
- *        本应用有明确的品牌蓝与"学分归属"语义色(学术学分蓝 / 科创实践绿),
- *        跟随壁纸会让这两类语义色失去区分度, 因此以品牌色为准。
- */
 @Composable
 fun SniperTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

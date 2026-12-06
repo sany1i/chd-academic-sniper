@@ -7,10 +7,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.chd.academicsniper.BuildConfig
 import com.chd.academicsniper.SniperApp
 import com.chd.academicsniper.SniperService
 import com.chd.academicsniper.ActivityWatcherService
 import com.chd.academicsniper.core.Activity
+import com.chd.academicsniper.core.AppUpdater
 import com.chd.academicsniper.core.Classification
 import com.chd.academicsniper.core.CustomAttendanceStore
 import com.chd.academicsniper.core.RegistrationService
@@ -856,6 +858,107 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             appendLine("培养方式: ${u.examMode.orEmpty()}")
             appendLine("联系电话: ${u.phone.orEmpty()}")
         }.trim()
+    }
+
+    // ---------------- 应用更新 (GitHub Releases) ----------------
+
+    var updateChecking by mutableStateOf(false)
+        private set
+    var availableUpdate by mutableStateOf<AppUpdater.ReleaseInfo?>(null)
+        private set
+    var updateDialogVisible by mutableStateOf(false)
+        private set
+    var updateDownloading by mutableStateOf(false)
+        private set
+    var updateProgress by mutableStateOf<Float?>(null)
+        private set
+    var updateDownloadedBytes by mutableStateOf(0L)
+        private set
+    var updateTotalBytes by mutableStateOf(0L)
+        private set
+    var updateDownloadError by mutableStateOf<String?>(null)
+        private set
+
+    fun checkForUpdates(silent: Boolean = false) {
+        if (updateChecking || updateDownloading) return
+        viewModelScope.launch {
+            updateChecking = true
+            updateDownloadError = null
+            val res = withContext(Dispatchers.IO) {
+                AppUpdater.checkLatestRelease(BuildConfig.APP_VERSION_NAME)
+            }
+            updateChecking = false
+            when (res) {
+                is AppUpdater.CheckResult.UpdateAvailable -> {
+                    availableUpdate = res.release
+                    if (!silent) updateDialogVisible = true
+                }
+                is AppUpdater.CheckResult.UpToDate -> {
+                    availableUpdate = null
+                    if (!silent) toast = "已是最新版本 (v${BuildConfig.APP_VERSION_NAME})"
+                }
+                is AppUpdater.CheckResult.Error -> {
+                    if (!silent) toast = res.message
+                }
+            }
+        }
+    }
+
+    fun openUpdateDialog() {
+        if (availableUpdate != null) {
+            updateDownloadError = null
+            updateDialogVisible = true
+        } else {
+            checkForUpdates(silent = false)
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (!updateDownloading) {
+            updateDialogVisible = false
+            updateDownloadError = null
+        }
+    }
+
+    fun downloadAndInstallUpdate(context: android.content.Context) {
+        val release = availableUpdate ?: return
+        val asset = release.apk
+        if (asset == null) {
+            AppUpdater.openInBrowser(context, release.htmlUrl)
+            return
+        }
+        if (updateDownloading) return
+        viewModelScope.launch {
+            updateDownloading = true
+            updateProgress = null
+            updateDownloadedBytes = 0L
+            updateTotalBytes = asset.sizeBytes
+            updateDownloadError = null
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    AppUpdater.downloadApk(context.applicationContext, asset) { downloaded, total ->
+                        viewModelScope.launch(Dispatchers.Main) {
+                            updateDownloadedBytes = downloaded
+                            updateTotalBytes = total
+                            updateProgress = if (total > 0L) {
+                                (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                            } else null
+                        }
+                    }
+                }
+            }
+            updateDownloading = false
+            result.onSuccess { file ->
+                val ok = AppUpdater.installApk(context, file)
+                if (ok) {
+                    updateDialogVisible = false
+                } else {
+                    updateDownloadError = "无法唤起安装器，请允许安装未知应用后重试"
+                }
+            }.onFailure { err ->
+                updateDownloadError = err.message ?: "下载失败，可尝试浏览器下载"
+            }
+        }
     }
 
     override fun onCleared() {

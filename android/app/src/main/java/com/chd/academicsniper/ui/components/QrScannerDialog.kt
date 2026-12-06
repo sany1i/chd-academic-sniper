@@ -720,9 +720,10 @@ private fun CameraPreviewAndOverlay(
             }
 
             Text(
-                text = "将工作人员出示的签到二维码对准框内，即可自动识别",
-                fontSize = 13.sp,
-                color = Color(0xFFE5E7EB),
+                text = "校方活动大量使用外部签到小程序登记，请确认是否是学术活动系统签到码",
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                color = Color(0xFFFDE68A),
                 textAlign = TextAlign.Center
             )
 

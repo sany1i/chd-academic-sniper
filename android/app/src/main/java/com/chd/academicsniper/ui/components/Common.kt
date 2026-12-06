@@ -1,7 +1,7 @@
 package com.chd.academicsniper.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,10 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -30,10 +30,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chd.academicsniper.core.Activity
@@ -52,7 +54,24 @@ import com.chd.academicsniper.ui.theme.BadgePracticeBg
 import com.chd.academicsniper.ui.theme.BadgePracticeFg
 
 /**
- * 高级质感胶囊徽章：学分归属 / 现场检票 / 状态标签
+ * MyCHU 风格分组外部标题：位于卡片上方，克制清晰
+ */
+@Composable
+fun SectionHeading(
+    title: String,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier.padding(start = 4.dp, bottom = 6.dp)
+    )
+}
+
+/**
+ * 轻量内联徽章（仿 MyCHU CompactBadge：无硬边框，柔和圆角容器）
  */
 @Composable
 fun Badge(
@@ -65,16 +84,16 @@ fun Badge(
 ) {
     Box(
         modifier = modifier
-            .background(bg, RoundedCornerShape(6.dp))
-            .then(if (border != null) Modifier.border(1.dp, border, RoundedCornerShape(6.dp)) else Modifier)
-            .padding(horizontal = 8.dp, vertical = 3.5.dp),
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .padding(horizontal = 7.dp, vertical = 2.5.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             color = fg,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp,
             fontWeight = FontWeight.SemiBold,
             fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
             maxLines = 1,
@@ -91,10 +110,9 @@ fun CreditBadge(credit: CreditType, modifier: Modifier = Modifier) {
         CreditKey.Other -> BadgeNeutralFg to BadgeNeutralBg
     }
     Badge(
-        text = "${credit.key.icon} ${credit.key.shortName}",
+        text = credit.key.shortName,
         fg = fg,
         bg = bg,
-        border = fg.copy(alpha = 0.25f),
         modifier = modifier
     )
 }
@@ -102,100 +120,155 @@ fun CreditBadge(credit: CreditType, modifier: Modifier = Modifier) {
 @Composable
 fun InspectBadge(needInspect: Boolean?, modifier: Modifier = Modifier) {
     when (needInspect) {
-        true -> Badge("现场检票", BadgeAmberFg, BadgeAmberBg, BadgeAmberFg.copy(alpha = 0.3f), modifier = modifier)
-        false -> Badge("免检票", BadgePracticeFg, BadgePracticeBg, BadgePracticeFg.copy(alpha = 0.25f), modifier = modifier)
+        true -> Badge("现场检票", BadgeAmberFg, BadgeAmberBg, modifier = modifier)
+        false -> Badge("免检票", BadgePracticeFg, BadgePracticeBg, modifier = modifier)
         null -> Unit
     }
 }
 
 /**
- * 高级质感余票徽章：规整胶囊结构 + 醒目标签，充足内边距确保文字舒展不被边框遮挡
+ * 余票徽章：支持点击直接刷新余票（减少冗余的「查余票」独立按钮）
  */
 @Composable
-fun VotesBadge(activity: Activity, modifier: Modifier = Modifier) {
+fun VotesBadge(
+    activity: Activity,
+    modifier: Modifier = Modifier,
+    onRefresh: (() -> Unit)? = null
+) {
     val v = VotesLabels.of(activity)
 
-    val (fg, bg, tagBg) = when (v.tone) {
-        VotesLabel.Tone.Muted -> Triple(Color(0xFF64748B), Color(0xFFF1F5F9), Color(0xFF94A3B8))
-        VotesLabel.Tone.Warn -> Triple(BadgeAmberFg, BadgeAmberBg, Color(0xFFF59E0B))
-        VotesLabel.Tone.Ok -> Triple(BadgePracticeFg, BadgePracticeBg, Color(0xFF10B981))
-        VotesLabel.Tone.Neutral -> Triple(BadgeNeutralFg, BadgeNeutralBg, Color(0xFF94A3B8))
+    val (fg, bg, dotColor) = when (v.tone) {
+        VotesLabel.Tone.Muted -> Triple(
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            MaterialTheme.colorScheme.surfaceContainerHigh,
+            MaterialTheme.colorScheme.outline
+        )
+        VotesLabel.Tone.Warn -> Triple(BadgeAmberFg, BadgeAmberBg, Color(0xFFD97706))
+        VotesLabel.Tone.Ok -> Triple(BadgePracticeFg, BadgePracticeBg, Color(0xFF0F766E))
+        VotesLabel.Tone.Neutral -> Triple(
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            MaterialTheme.colorScheme.surfaceContainerHigh,
+            MaterialTheme.colorScheme.outline
+        )
     }
 
     Row(
         modifier = modifier
             .heightIn(min = 32.dp)
-            .background(bg, RoundedCornerShape(8.dp))
-            .border(1.dp, fg.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .then(if (onRefresh != null) Modifier.clickable(onClick = onRefresh) else Modifier)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .background(tagBg, RoundedCornerShape(5.dp))
-                .padding(horizontal = 6.dp, vertical = 2.dp)
-        ) {
-            Text(
-                text = v.tag,
-                color = Color.White,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-        }
+        Text(
+            text = v.tag,
+            color = dotColor,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
         Text(
             text = v.text,
             color = fg,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1
         )
+        if (onRefresh != null) {
+            Icon(
+                imageVector = Icons.Outlined.Refresh,
+                contentDescription = "查余票",
+                tint = fg.copy(alpha = 0.75f),
+                modifier = Modifier.size(14.dp)
+            )
+        }
     }
 }
 
 @Composable
 fun StatusBadge(status: Classification.Status, modifier: Modifier = Modifier) {
     val (fg, bg) = when (status) {
-        Classification.Status.Grabbing -> Color(0xFF1D4ED8) to Color(0x1F2563EB)
-        Classification.Status.GrabNotStarted -> Color(0xFF6D28D9) to Color(0x187C3AED)
-        Classification.Status.NotStarted -> Color(0xFF0F766E) to Color(0x1814B8A6)
-        Classification.Status.Expired -> Color(0xFF64748B) to Color(0xFFF1F5F9)
-        Classification.Status.Unknown -> Color(0xFF64748B) to Color(0xFFF1F5F9)
+        Classification.Status.Grabbing -> BadgeAcademicFg to BadgeAcademicBg
+        Classification.Status.GrabNotStarted -> Color(0xFF6D28D9) to Color(0xFFEDE9FE)
+        Classification.Status.NotStarted -> BadgePracticeFg to BadgePracticeBg
+        Classification.Status.Expired -> MaterialTheme.colorScheme.onSurfaceVariant to MaterialTheme.colorScheme.surfaceContainerHigh
+        Classification.Status.Unknown -> MaterialTheme.colorScheme.onSurfaceVariant to MaterialTheme.colorScheme.surfaceContainerHigh
     }
-    Badge(text = status.label, fg = fg, bg = bg, border = fg.copy(alpha = 0.2f), modifier = modifier)
+    Badge(text = status.label, fg = fg, bg = bg, modifier = modifier)
 }
 
-/** 键值展示行：清晰精致，左侧定宽，右侧自适应 */
+/**
+ * 图标元信息行：用直觉图标替代文字前缀标签（如时间、地点、人物）
+ */
 @Composable
-fun InfoRow(
-    label: String,
+fun IconMetaRow(
+    icon: ImageVector,
     value: String?,
     modifier: Modifier = Modifier,
     mono: Boolean = false,
-    labelWidth: androidx.compose.ui.unit.Dp = 86.dp
+    maxLines: Int = 1
 ) {
     if (value.isNullOrBlank()) return
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.Top
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            lineHeight = 18.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-            modifier = Modifier.widthIn(min = labelWidth, max = labelWidth)
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+            modifier = Modifier.size(15.dp)
         )
         Text(
             text = value,
             fontSize = 12.5.sp,
-            lineHeight = 18.sp,
-            fontWeight = FontWeight.Normal,
+            lineHeight = 17.sp,
+            fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+/** 键值展示行：用于档案与详情页 */
+@Composable
+fun InfoRow(
+    label: String,
+    value: String?,
+    modifier: Modifier = Modifier,
+    mono: Boolean = false,
+    labelWidth: Dp = 76.dp
+) {
+    if (value.isNullOrBlank()) return
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.widthIn(min = labelWidth, max = labelWidth)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = value,
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            fontWeight = FontWeight.Medium,
             fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f)
@@ -204,7 +277,7 @@ fun InfoRow(
 }
 
 /**
- * 筛选 Chip 组：精致扁平化胶囊风格
+ * 筛选 Chip 组（仿 MyCHU：无勾选图标、柔和 Tonal 选中态）
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -214,27 +287,18 @@ fun FilterChipGroup(
     selected: String,
     onSelect: (String) -> Unit
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(width = 3.dp, height = 12.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.primary)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = title,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
+    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(
+            text = title,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Spacer(Modifier.height(6.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             options.forEach { (value, label) ->
                 val isSelected = selected == value
@@ -245,24 +309,17 @@ fun FilterChipGroup(
                         Text(
                             text = label,
                             fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                         )
                     },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         labelColor = MaterialTheme.colorScheme.onSurface
                     ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = isSelected,
-                        borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                        selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-                        borderWidth = 1.dp,
-                        selectedBorderWidth = 1.dp
-                    )
+                    border = null
                 )
             }
         }
@@ -287,42 +344,35 @@ fun FilterChipGroup(
 }
 
 /**
- * 空状态提示：高品质极简居中插图与可选引导文案
+ * 极简空状态（仿 MyCHU AdaptiveStatusState：仅图标 + 短文案）
  */
 @Composable
 fun EmptyHint(
     message: String,
     secondaryMessage: String? = null,
+    icon: ImageVector = Icons.Outlined.Inbox,
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 36.dp, horizontal = 24.dp),
+            .padding(vertical = 44.dp, horizontal = 24.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-            Spacer(Modifier.height(12.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier.size(36.dp)
+            )
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = message,
-                fontSize = 13.5.sp,
+                fontSize = 14.sp,
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
             if (!secondaryMessage.isNullOrBlank()) {
@@ -331,7 +381,7 @@ fun EmptyHint(
                     text = secondaryMessage,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                     textAlign = TextAlign.Center
                 )
             }

@@ -1,6 +1,5 @@
 package com.chd.academicsniper.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,15 +22,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.StopCircle
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -53,9 +61,15 @@ import com.chd.academicsniper.ui.adaptive.LocalWidthSizeClass
 import com.chd.academicsniper.ui.adaptive.WidthSizeClass
 import com.chd.academicsniper.ui.components.Badge
 import com.chd.academicsniper.ui.components.EmptyHint
+import com.chd.academicsniper.ui.theme.BadgeAcademicBg
+import com.chd.academicsniper.ui.theme.BadgeAcademicFg
+import com.chd.academicsniper.ui.theme.BadgePracticeBg
+import com.chd.academicsniper.ui.theme.BadgePracticeFg
+import com.chd.academicsniper.ui.theme.BadgeRedBg
+import com.chd.academicsniper.ui.theme.BadgeRedFg
 
 /**
- * 抢票控制台：极简高品质 HUD 仪表盘与实时冲刺流
+ * 抢票控制台：极简校时栏 + 倒计时任务 + 实时日志
  */
 @Composable
 fun SniperScreen(vm: AppViewModel) {
@@ -64,17 +78,14 @@ fun SniperScreen(vm: AppViewModel) {
     val sideBySide = heightClass == HeightSizeClass.Compact || widthClass != WidthSizeClass.Compact
 
     Column(Modifier.fillMaxSize()) {
-        // ---------------- 顶栏: 现代 HUD 仪器条 ----------------
+        // 顶栏：紧凑 Tonal 校时条
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -86,72 +97,69 @@ fun SniperScreen(vm: AppViewModel) {
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(if (vm.clockText.contains("NTP") || vm.clockText.contains("校准")) Color(0xFF10B981) else Color(0xFFF59E0B))
+                        .background(
+                            if (vm.clockText.contains("NTP") || vm.clockText.contains("校准"))
+                                Color(0xFF15803D)
+                            else Color(0xFFD97706)
+                        )
                 )
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "基准校时",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = vm.clockText,
-                        fontSize = 12.5.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                OutlinedButton(
+                Text(
+                    text = vm.clockText,
+                    fontSize = 12.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                FilledTonalIconButton(
                     onClick = { vm.calibrateClock() },
                     enabled = !vm.calibrating,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    modifier = Modifier.size(36.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    )
                 ) {
-                    Text(if (vm.calibrating) "校准中…" else "📡 校准", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Icon(
+                        imageVector = Icons.Outlined.Sync,
+                        contentDescription = if (vm.calibrating) "校准中" else "校准时钟",
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
                 if (vm.tasks.isNotEmpty()) {
                     Spacer(Modifier.width(6.dp))
-                    OutlinedButton(
+                    FilledTonalIconButton(
                         onClick = { vm.stopAllTasks() },
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, Color(0x66EF4444)),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color(0x14EF4444),
-                            contentColor = Color(0xFFDC2626)
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        modifier = Modifier.size(36.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        )
                     ) {
-                        Text("全部终止", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Icon(
+                            imageVector = Icons.Outlined.StopCircle,
+                            contentDescription = "全部终止",
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-
         if (sideBySide) {
             Row(Modifier.fillMaxSize()) {
                 Column(Modifier.weight(1f).fillMaxSize()) { TaskList(vm) }
-                Spacer(Modifier.width(1.dp))
-                HorizontalDivider(
-                    modifier = Modifier.fillMaxSize().width(1.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                )
+                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 Column(Modifier.weight(1f).fillMaxSize()) { EngineLog(vm) }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
                 Column(Modifier.weight(1f)) { TaskList(vm) }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                Column(Modifier.weight(0.7f)) { EngineLog(vm) }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                Column(Modifier.weight(0.65f)) { EngineLog(vm) }
             }
         }
     }
@@ -168,8 +176,8 @@ private fun TaskList(vm: AppViewModel) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             EmptyHint(
-                message = "暂无挂机抢票任务",
-                secondaryMessage = "在【活动大厅】选择讲座后点击「预约抢票」或「挂机捡漏」，\n任务将在此自动倒计时并在放票时刻毫秒级开火。"
+                message = "暂无抢票任务",
+                icon = Icons.Outlined.MyLocation
             )
         }
         return
@@ -177,8 +185,8 @@ private fun TaskList(vm: AppViewModel) {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         items(vm.tasks, key = { it.activityId }) { task ->
             TaskCard(
@@ -194,20 +202,19 @@ private fun TaskList(vm: AppViewModel) {
 @Composable
 private fun TaskCard(task: SniperTask, onInstant: () -> Unit, onStop: () -> Unit) {
     val phaseText = when (task.phase) {
-        SniperTask.Phase.Countdown -> "倒计时中"
-        SniperTask.Phase.Firing -> "正在开火"
-        SniperTask.Phase.Retrying -> "冲刺重试中（第 ${task.attempts} 轮）"
-        SniperTask.Phase.Success -> "抢票成功"
-        SniperTask.Phase.Failed -> "未能抢到"
+        SniperTask.Phase.Countdown -> "倒计时"
+        SniperTask.Phase.Firing -> "冲刺中"
+        SniperTask.Phase.Retrying -> "重试 #${task.attempts}"
+        SniperTask.Phase.Success -> "已抢到"
+        SniperTask.Phase.Failed -> "未抢到"
         SniperTask.Phase.Stopped -> "已停止"
     }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(Modifier.padding(14.dp)) {
             Row(
@@ -228,36 +235,36 @@ private fun TaskCard(task: SniperTask, onInstant: () -> Unit, onStop: () -> Unit
                 Badge(
                     text = phaseText,
                     fg = when (task.phase) {
-                        SniperTask.Phase.Success -> Color(0xFF059669)
-                        SniperTask.Phase.Failed, SniperTask.Phase.Stopped -> Color(0xFF64748B)
-                        SniperTask.Phase.Firing, SniperTask.Phase.Retrying -> Color(0xFFDC2626)
-                        else -> MaterialTheme.colorScheme.primary
+                        SniperTask.Phase.Success -> BadgePracticeFg
+                        SniperTask.Phase.Failed, SniperTask.Phase.Stopped -> MaterialTheme.colorScheme.onSurfaceVariant
+                        SniperTask.Phase.Firing, SniperTask.Phase.Retrying -> BadgeRedFg
+                        else -> BadgeAcademicFg
                     },
                     bg = when (task.phase) {
-                        SniperTask.Phase.Success -> Color(0x1810B981)
-                        SniperTask.Phase.Failed, SniperTask.Phase.Stopped -> Color(0x1864748B)
-                        SniperTask.Phase.Firing, SniperTask.Phase.Retrying -> Color(0x18EF4444)
-                        else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                        SniperTask.Phase.Success -> BadgePracticeBg
+                        SniperTask.Phase.Failed, SniperTask.Phase.Stopped -> MaterialTheme.colorScheme.surfaceContainerHigh
+                        SniperTask.Phase.Firing, SniperTask.Phase.Retrying -> BadgeRedBg
+                        else -> BadgeAcademicBg
                     }
                 )
             }
 
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "放票时刻 ${task.ticketStart.orEmpty()}",
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (!task.ticketStart.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = task.ticketStart,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
-            Spacer(Modifier.height(10.dp))
-
-            // 倒计时大字
             if (task.phase == SniperTask.Phase.Countdown || task.phase == SniperTask.Phase.Firing) {
+                Spacer(Modifier.height(10.dp))
                 Text(
                     text = TimeUtil.formatCountdown(task.remainingMs),
-                    fontSize = 28.sp,
-                    lineHeight = 34.sp,
+                    fontSize = 26.sp,
+                    lineHeight = 32.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.primary
@@ -276,40 +283,33 @@ private fun TaskCard(task: SniperTask, onInstant: () -> Unit, onStop: () -> Unit
                 Text(
                     text = task.lastMessage,
                     fontSize = 12.sp,
-                    lineHeight = 18.sp,
+                    lineHeight = 17.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
             Spacer(Modifier.height(10.dp))
 
-            // 操作按钮
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onInstant,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    ),
+                    shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    Text("\u26A1 立即测试单发", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("立即测试单发", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onStop,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, Color(0x66EF4444)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color(0x14EF4444),
-                        contentColor = Color(0xFFDC2626)
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
                     ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text("移出挂机", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
@@ -318,7 +318,6 @@ private fun TaskCard(task: SniperTask, onInstant: () -> Unit, onStop: () -> Unit
     }
 }
 
-/** 用一个 5 分钟上限把剩余时间映射成进度条比例(仅作视觉参考) */
 private fun progressOf(remainingMs: Long): Float {
     val window = 5 * 60 * 1000f
     return (1f - (remainingMs.coerceIn(0, window.toLong()).toFloat() / window)).coerceIn(0f, 1f)
@@ -338,75 +337,43 @@ private fun EngineLog(vm: AppViewModel) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F172A))
+            .background(Color(0xFF121417))
     ) {
-        // 终端顶栏: 红黄绿指示灯 + 标题 + 清空按钮
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF1E293B))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .background(Color(0xFF1C1F24))
+                .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFEF4444))
-                )
-                Box(
-                    modifier = Modifier
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFF59E0B))
-                )
-                Box(
-                    modifier = Modifier
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF10B981))
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = "实时冲刺流 / Live Console",
-                    color = Color(0xFF94A3B8),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
-            OutlinedButton(
+            Text(
+                text = "日志",
+                color = Color(0xFF9CA3AF),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+            IconButton(
                 onClick = { vm.clearEngineLogs() },
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, Color(0xFF475569)),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF1E293B)),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                modifier = Modifier.size(32.dp)
             ) {
-                Text(
-                    text = "清空",
-                    color = Color(0xFFCBD5E1),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = "清空日志",
+                    tint = Color(0xFF9CA3AF),
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
 
-        // 终端主体日志流
         if (logs.isEmpty()) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
+                modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "暂无日志，等待任务触发…",
-                    color = Color(0xFF64748B),
+                    text = "暂无日志",
+                    color = Color(0xFF6B7280),
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace
                 )
@@ -416,7 +383,7 @@ private fun EngineLog(vm: AppViewModel) {
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 items(logs, key = { it.id }) { item ->
@@ -426,12 +393,10 @@ private fun EngineLog(vm: AppViewModel) {
                         LogLevel.ERROR -> Color(0xFFF87171)
                         LogLevel.INFO -> Color(0xFF93C5FD)
                     }
-                    val isBold = item.level == LogLevel.SUCCESS
-
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = "[${item.time}] ",
-                            color = Color(0xFF64748B),
+                            color = Color(0xFF6B7280),
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
                             fontFamily = FontFamily.Monospace
@@ -441,7 +406,7 @@ private fun EngineLog(vm: AppViewModel) {
                             color = textColor,
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
-                            fontWeight = if (isBold) FontWeight.Bold else FontWeight.Normal,
+                            fontWeight = if (item.level == LogLevel.SUCCESS) FontWeight.Bold else FontWeight.Normal,
                             fontFamily = FontFamily.Monospace
                         )
                     }
