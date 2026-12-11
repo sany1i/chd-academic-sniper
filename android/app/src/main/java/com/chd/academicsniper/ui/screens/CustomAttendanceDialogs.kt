@@ -36,6 +36,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,8 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -83,6 +87,8 @@ fun AddCustomAttendanceDialog(
     ) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    var smartPasteInput by remember { mutableStateOf("") }
+    var pasteStatus by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var name by remember { mutableStateOf("") }
     var selectedPreset by remember { mutableStateOf("院级讲座") }
     var customTypeInput by remember { mutableStateOf("") }
@@ -92,17 +98,16 @@ fun AddCustomAttendanceDialog(
     var startTime by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
     var remarks by remember { mutableStateOf("") }
-    var pasteHint by remember { mutableStateOf<String?>(null) }
 
-    fun applySmartPaste() {
-        val raw = clipboard.getText()?.text?.trim().orEmpty()
-        if (raw.isEmpty()) {
-            pasteHint = "剪贴板为空"
+    fun applySmartParse(raw: String) {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) {
+            pasteStatus = "请先粘贴通知文本" to true
             return
         }
-        val parsed = NoticeParser.parse(raw)
+        val parsed = NoticeParser.parse(trimmed)
         if (!parsed.hasAnyField) {
-            pasteHint = "未识别到活动信息"
+            pasteStatus = "未识别到活动信息" to true
             return
         }
         if (parsed.name.isNotEmpty()) name = parsed.name
@@ -118,7 +123,7 @@ fun AddCustomAttendanceDialog(
         if (parsed.theme.isNotEmpty()) theme = parsed.theme
         if (parsed.address.isNotEmpty()) address = parsed.address
         if (parsed.remarks.isNotEmpty()) remarks = parsed.remarks
-        pasteHint = null
+        pasteStatus = "已识别并填入" to false
     }
 
     AlertDialog(
@@ -126,32 +131,13 @@ fun AddCustomAttendanceDialog(
         shape = RoundedCornerShape(24.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("手动记录", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = "仅本地统计，不写入校方系统",
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                FilledTonalButton(
-                    onClick = { applySmartPaste() },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ContentPaste,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("智能粘贴", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                }
+            Column {
+                Text("手动记录", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "仅本地统计，不写入校方系统",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         },
         text = {
@@ -161,12 +147,115 @@ fun AddCustomAttendanceDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                pasteHint?.let { msg ->
-                    Text(
-                        text = msg,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.error
+                // 智能粘贴识别框（支持手动粘贴编辑，或一键读取剪贴板后自动识别填入）
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 8.dp)
+                ) {
+                    TextField(
+                        value = smartPasteInput,
+                        onValueChange = {
+                            smartPasteInput = it
+                            pasteStatus = null
+                        },
+                        placeholder = {
+                            Text(
+                                text = "粘贴活动通知，自动识别名称、时间、地点等",
+                                fontSize = 12.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                            )
+                        },
+                        textStyle = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+                        minLines = 2,
+                        maxLines = 4,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent
+                        ),
+                        modifier = Modifier.fillMaxWidth()
                     )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (smartPasteInput.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    smartPasteInput = ""
+                                    pasteStatus = null
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("清空", fontSize = 12.sp)
+                            }
+                        }
+                        if (pasteStatus != null) {
+                            val (msg, isErr) = pasteStatus!!
+                            Text(
+                                text = msg,
+                                fontSize = 11.5.sp,
+                                color = if (isErr) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                        if (smartPasteInput.isEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                    if (clip.isEmpty()) {
+                                        pasteStatus = "剪贴板为空" to true
+                                    } else {
+                                        smartPasteInput = clip
+                                        applySmartParse(clip)
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ContentPaste,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text("粘贴", fontSize = 12.sp)
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                if (smartPasteInput.isBlank()) {
+                                    val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                    if (clip.isEmpty()) {
+                                        pasteStatus = "请先粘贴通知文本" to true
+                                    } else {
+                                        smartPasteInput = clip
+                                        applySmartParse(clip)
+                                    }
+                                } else {
+                                    applySmartParse(smartPasteInput)
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text("智能识别", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
                 }
                 OutlinedTextField(
                     value = name,

@@ -2122,7 +2122,7 @@ class EngineRegressionTest {
 
         val dialogsSrc = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/CustomAttendanceDialogs.kt")!!
             .readText(Charsets.UTF_8)
-        assertTrue("手动记录弹窗必须提供智能粘贴按钮", dialogsSrc.contains("Text(\"智能粘贴\""))
+        assertTrue("手动记录弹窗必须提供智能粘贴输入框与识别按钮", dialogsSrc.contains("smartPasteInput") && dialogsSrc.contains("Text(\"智能识别\""))
         assertTrue("手动记录弹窗必须调用 NoticeParser.parse", dialogsSrc.contains("NoticeParser.parse("))
     }
 
