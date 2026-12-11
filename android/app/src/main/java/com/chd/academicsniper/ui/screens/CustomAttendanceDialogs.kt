@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,10 +22,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -41,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chd.academicsniper.core.Classification
 import com.chd.academicsniper.core.CreditKey
+import com.chd.academicsniper.core.NoticeParser
 import com.chd.academicsniper.core.RegistrationService
 import com.chd.academicsniper.core.TimeUtil
 import java.text.SimpleDateFormat
@@ -77,6 +82,7 @@ fun AddCustomAttendanceDialog(
         remarks: String?
     ) -> Unit
 ) {
+    val clipboard = LocalClipboardManager.current
     var name by remember { mutableStateOf("") }
     var selectedPreset by remember { mutableStateOf("院级讲座") }
     var customTypeInput by remember { mutableStateOf("") }
@@ -86,19 +92,66 @@ fun AddCustomAttendanceDialog(
     var startTime by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
     var remarks by remember { mutableStateOf("") }
+    var pasteHint by remember { mutableStateOf<String?>(null) }
+
+    fun applySmartPaste() {
+        val raw = clipboard.getText()?.text?.trim().orEmpty()
+        if (raw.isEmpty()) {
+            pasteHint = "剪贴板为空"
+            return
+        }
+        val parsed = NoticeParser.parse(raw)
+        if (!parsed.hasAnyField) {
+            pasteHint = "未识别到活动信息"
+            return
+        }
+        if (parsed.name.isNotEmpty()) name = parsed.name
+        parsed.type?.let { t ->
+            if (CUSTOM_TYPE_PRESETS.any { it.first == t }) {
+                selectedPreset = t
+                customTypeInput = ""
+            }
+        }
+        if (parsed.startTime.isNotEmpty()) startTime = parsed.startTime
+        if (parsed.organizer.isNotEmpty()) organizer = parsed.organizer
+        if (parsed.lecturer.isNotEmpty()) lecturer = parsed.lecturer
+        if (parsed.theme.isNotEmpty()) theme = parsed.theme
+        if (parsed.address.isNotEmpty()) address = parsed.address
+        if (parsed.remarks.isNotEmpty()) remarks = parsed.remarks
+        pasteHint = null
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(24.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         title = {
-            Column {
-                Text("手动记录", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    text = "仅本地统计，不写入校方系统",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("手动记录", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "仅本地统计，不写入校方系统",
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                FilledTonalButton(
+                    onClick = { applySmartPaste() },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ContentPaste,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("智能粘贴", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
             }
         },
         text = {
@@ -108,6 +161,13 @@ fun AddCustomAttendanceDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                pasteHint?.let { msg ->
+                    Text(
+                        text = msg,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },

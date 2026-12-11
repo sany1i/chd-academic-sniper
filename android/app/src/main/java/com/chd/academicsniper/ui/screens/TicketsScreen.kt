@@ -661,7 +661,7 @@ private fun AttendanceSummaryCard(
                     )
                     if (customCount > 0) {
                         Badge(
-                            text = "自登 $customCount",
+                            text = "本地 $customCount",
                             fg = BadgeAmberFg,
                             bg = BadgeAmberBg
                         )

@@ -2062,6 +2062,70 @@ class EngineRegressionTest {
         assertTrue("切换账号弹窗需支持添加账号", settingsSrc.contains("Text(\"添加账号\")"))
     }
 
+    @Test
+    fun testNoticeSmartPasteParserAndLocalCountBadge() {
+        // 1. 真实校园博士论坛通知（含不对称引号、同行超长空白拼接「主 讲 人：」、下午19：00 与 ⚠️备注）
+        val doctorForum = """
+            关于“博士论坛“的通知：
+            报告主题：关键工序驱动外包与区间灰色加工时间下的柔性作业车间调度研究                                                                                                          主 讲 人：闫天宇
+            讲座时间：12月12日（周六）下午19：00
+            讲座地点：南校区北院 333教室
+            ⚠️现场会有签到签退，参与活动的同学至少提前15分钟到场，讲座开始前5分钟停止签到入场
+        """.trimIndent()
+        val p1 = com.chd.academicsniper.core.NoticeParser.parse(doctorForum, refYear = 2026, refMonth = 12)
+        assertEquals("博士论坛", p1.name)
+        assertEquals("院级讲座", p1.type)
+        assertEquals("关键工序驱动外包与区间灰色加工时间下的柔性作业车间调度研究", p1.theme)
+        assertEquals("闫天宇", p1.lecturer)
+        assertEquals("2026-12-12 19:00", p1.startTime)
+        assertEquals("南校区北院 333教室", p1.address)
+        assertEquals("现场会有签到签退，参与活动的同学至少提前15分钟到场，讲座开始前5分钟停止签到入场", p1.remarks)
+
+        // 2. 12 小时制下午/晚上换算 + 跨年自动推算 + 科创实践分类
+        val practiceNotice = """
+            关于开展“青咖沙龙第35期”科创实践活动的通知
+            主题：研究生创新创业大赛经验分享
+            主办单位：研究生科学技术协会
+            主讲嘉宾：王五
+            活动时间：1月5日 晚上7点半
+            活动地点：南校区学术交流中心
+        """.trimIndent()
+        val p2 = com.chd.academicsniper.core.NoticeParser.parse(practiceNotice, refYear = 2026, refMonth = 12)
+        assertEquals("青咖沙龙第35期", p2.name)
+        assertEquals("科创实践活动", p2.type)
+        assertEquals("研究生创新创业大赛经验分享", p2.theme)
+        assertEquals("研究生科学技术协会", p2.organizer)
+        assertEquals("王五", p2.lecturer)
+        assertEquals("2027-01-05 19:30", p2.startTime)
+        assertEquals("南校区学术交流中心", p2.address)
+
+        // 3. 方括号标题 + 下午3:30 换算为 15:30
+        val collegeNotice = """
+            【机械学院学术讲座】
+            报告题目：智能制造协同控制
+            报告人：张教授
+            时间：2026年12月15日 下午3:30
+            地点：渭水校区WX2101
+        """.trimIndent()
+        val p3 = com.chd.academicsniper.core.NoticeParser.parse(collegeNotice, refYear = 2026, refMonth = 12)
+        assertEquals("机械学院学术讲座", p3.name)
+        assertEquals("智能制造协同控制", p3.theme)
+        assertEquals("张教授", p3.lecturer)
+        assertEquals("2026-12-15 15:30", p3.startTime)
+        assertEquals("渭水校区WX2101", p3.address)
+
+        // 4. 源码门禁：出勤统计徽章彻底去除「自登」改为「本地」，手动记录弹窗接入智能粘贴
+        val ticketsSrc = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/TicketsScreen.kt")!!
+            .readText(Charsets.UTF_8)
+        assertTrue("出勤统计徽章应显示本地数量", ticketsSrc.contains("text = \"本地 \$customCount\""))
+        assertFalse("出勤统计不得残留「自登」文案", ticketsSrc.contains("自登"))
+
+        val dialogsSrc = findUp("android/app/src/main/java/com/chd/academicsniper/ui/screens/CustomAttendanceDialogs.kt")!!
+            .readText(Charsets.UTF_8)
+        assertTrue("手动记录弹窗必须提供智能粘贴按钮", dialogsSrc.contains("Text(\"智能粘贴\""))
+        assertTrue("手动记录弹窗必须调用 NoticeParser.parse", dialogsSrc.contains("NoticeParser.parse("))
+    }
+
 /** 从测试工作目录(android/app)逐级向上找源码文件, 兼容在不同目录下执行 Gradle */
     private fun findUp(relPath: String): File? {
         val normalized = relPath.replace('/', File.separatorChar)
